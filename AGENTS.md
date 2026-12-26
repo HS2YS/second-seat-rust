@@ -10,15 +10,19 @@ official source, and if something here no longer matches the world (a new FreeRD
 go by the check, not by the letter.
 
 Worked together: Windows 11 Pro 26300.9974 to 26300.10248, Visual Studio 2022 Build Tools, FreeRDP 3.35.0, OpenSSL 3.6.5, zlib 1.3.2.
+OpenSSL 4.1.1 builds too; we have not run it.
 
 ## 0. Talk to the person first
+
+If `Get-Service Seat` finds a service, the program is already installed, and installing with a new `seat.json` replaces its settings. Ask first.
 
 You are about to install a service that runs as SYSTEM, signs in a second account and takes a keyboard and a mouse away from
 Windows while the seat is open. Tell them that, and settle these with them, because you cannot know the answers:
 
 - **Which keyboard and mouse belong to the second seat.** Do not guess from the device list: many mice also show up as keyboards.
   List the devices, ask the person to unplug one, list again.
-- **Which monitor and which sound output** belong to it. The monitor should be plugged into the graphics card that will run the seat's games.
+- **Which monitor and which sound output** belong to it. The monitor should be plugged into the graphics card that will run the
+  seat's games: Settings > System > Display > Advanced display names the card of each monitor.
 - **Which Windows account** the second person uses. It must be a local account, not the current one, with a non-empty password.
 - Do they play games with a kernel anti-cheat? Not tested here, the risk is theirs.
 
@@ -45,17 +49,17 @@ Goal: `freerdp\dist` with `include`, `lib` and `bin`, built from source with our
    - `channels/rdpsnd/client/winmm/rdpsnd_winmm.c`, optional: picks the output device by name. Used only with `ear=0`, the old sound path.
 3. Put x64 MSVC builds of OpenSSL and zlib into `freerdp\ssl` as `include`, `lib`, `bin`. Any source will do. We took the conda-forge
    packages `openssl`, `zlib` and `libzlib` for win-64 (their `Library` folder has exactly this layout); vcpkg should do too, we have not tried it.
-4. Run `build-freerdp.cmd`. It ends with `BUILT`.
+4. Run `.\build-freerdp.cmd`. It ends with `BUILT` after a few minutes. `'vswhere.exe' is not recognized` on the way comes from Visual Studio's
+   own script and is harmless.
 
 Goes wrong: CMake cannot find OpenSSL or zlib (look at the layout of `ssl`), or an option was renamed in a newer FreeRDP (the options in
 `build-freerdp.cmd` only switch off what we do not need; drop the one it complains about).
 
 ## 3. Build
 
-Run `build.cmd`. Goal: `dist` with `Seat.exe`, `seatview.exe`, `seateye.exe`, `seatlink.dll` and the libraries.
+Run `.\build.cmd`. It ends with `BUILT`. Goal: `dist` with `Seat.exe`, `seatview.exe`, `seateye.exe`, `seatlink.dll` and the libraries.
 
-Check that `seatlink.dll` finds everything it needs. `0` means a DLL is missing in `dist`, usually zlib or OpenSSL under another name, or
-the Visual C++ runtime:
+Check that `seatlink.dll` finds everything it needs. `0` means a DLL is missing in `dist`, usually zlib or OpenSSL under another name:
 
 ```powershell
 Add-Type -Name N -Namespace W -MemberDefinition '[DllImport("kernel32", CharSet = CharSet.Unicode)] public static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);'
@@ -74,10 +78,10 @@ Copy `seat.example.json` to `seat.json` next to `install.ps1`.
 | Key | Meaning | Where to find it |
 |---|---|---|
 | `user`, `password` | The second account. The installer encrypts the password (DPAPI, readable by administrators) and deletes this file. Let the person type it in themselves | |
-| `monitor` | A unique part of the monitor's device path, such as `AOC2790` | `Get-PnpDevice -Class Monitor -PresentOnly`, second part of `InstanceId` |
-| `size`, `scale` | The seat's resolution and desktop scale in percent | the monitor's native resolution |
+| `monitor` | A unique part of the monitor's device path, such as `AOC2790` | `Get-PnpDevice -Class Monitor -PresentOnly`, second part of `InstanceId`. For two identical monitors take the `UID…` at its end |
+| `size`, `scale` | The seat's resolution and desktop scale in percent | The recommended values in Settings > Display with that monitor selected, or ask |
 | `devices` | `vid:pid` of the seat's keyboard and mouse, USB only. Each must match exactly one connected device, so two identical mice will not do | `Get-PnpDevice -Class Mouse,Keyboard -PresentOnly`, `VID_` and `PID_` in `InstanceId` |
-| `sound` | A unique part of the output's name | `Get-PnpDevice -Class AudioEndpoint -PresentOnly` |
+| `sound` | A unique part of the output's name | `Get-PnpDevice -Class AudioEndpoint -PresentOnly`. If two outputs have the same name, rename one in Settings > Sound |
 | `tune` | Leave `gfx=1 ack=1`. Other values crashed things, see FINDINGS | |
 | `hold`, `games` | Optional: while one of `games` runs in the seat, the file `hold` exists. For pausing background GPU jobs | |
 
