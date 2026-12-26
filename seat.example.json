@@ -1,0 +1,10 @@
+{
+  "user": "Player2",
+  "password": "not-empty",
+  "monitor": "AOC2790",
+  "size": "2560x1440",
+  "scale": 100,
+  "sound": "Headphones",
+  "devices": ["09da:1544", "03f0:0391"],
+  "tune": "gfx=1 ack=1"
+}

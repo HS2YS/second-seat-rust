@@ -1,0 +1,112 @@
+# second-seat
+
+**A second person at the same Windows 11 PC, with their own monitor, keyboard, mouse, sound and Windows account.
+No custom drivers, no patched system files, one graphics card for both.**
+
+We wanted to play WoW together at home on one PC. The commercial tool we tried did work, but it broke the Snipping Tool,
+and then its trial ended. So we went looking for how Windows itself could do it. It turned out that nearly
+everything needed is already in the box; this repository is the glue, about 1,700 lines, and
+[**what we found on the way**](FINDINGS.md), which is probably the more useful part.
+
+This is a gift, not a product. It has been in use at our home since December 2026. It is published as is: take the
+code, take the ideas, put them into your own project.
+
+## How it works
+
+Windows has had *child sessions* since Windows 8: a second desktop session that lives next to yours and is reached over
+a local Remote Desktop connection. That connection is fine for logging in and for input, and too slow for games and
+sound. So only the slow parts go around it.
+
+```mermaid
+flowchart LR
+  subgraph HW1[Second seat]
+    KM[Keyboard, mouse]
+    MON[Monitor]
+    EAR[Headphones]
+  end
+  subgraph YOU[Your session]
+    LINK["<b>Seat.exe link</b><br/>reads USB through WinUSB"]
+    SHOW["<b>seatview show</b><br/>full-screen window"]
+    SPEAK["<b>seatview speak</b>"]
+  end
+  subgraph CHILD["Child session (the other person's account)"]
+    DESK[Desktop, game]
+    SEND["<b>seatview send</b><br/>Desktop Duplication"]
+    HEAR["<b>seatview hear</b><br/>WASAPI loopback"]
+  end
+  KM --> LINK -- "RDP input" --> DESK
+  DESK --> SEND -- "shared GPU texture" --> SHOW --> MON
+  DESK --> HEAR -- "named pipe, 10 ms chunks" --> SPEAK --> EAR
+```
+
+| Track | Path | Why this way |
+|---|---|---|
+| Session | `WTSEnableChildSessions`, FreeRDP as a windowless client | No `termsrv` patch: a child session is allowed on a desktop Windows |
+| Input | The seat's mouse and keyboard are switched to Microsoft's inbox `winusb.inf`, read raw, sent as RDP input | Your session never sees them. Not flagged as injected, relative mouse works, so the camera turns normally |
+| Picture | Desktop Duplication inside, a shared keyed-mutex texture, a borderless window outside | The frame never leaves the graphics card |
+| Sound | WASAPI loopback inside, a named pipe, WASAPI outside | About 40 ms instead of about 300 ms through RDP |
+
+A small Windows service opens and closes the seat, restarts whatever falls over and puts everything back.
+A tray icon has one button: open or close.
+
+## What it changes in Windows
+
+| While the seat is open, restored on close (or at the next service start after a crash) | Stays until you uninstall |
+|---|---|
+| Two registry values: `DWMFRAMEINTERVAL` = 15, `PromptOnSecureDesktop` = 0 (UAC prompts are not dimmed, otherwise they would black out both seats) | The `Seat` service and the tray icon in autostart |
+| Child sessions are enabled | Crash dumps for `svchost.exe`, kept in `ProgramData\Seat\crash` |
+| The seat's monitor is moved to touch yours only at a corner, so your mouse cannot wander there | The other user in *Remote Desktop Users*; uninstalling does **not** remove this one |
+| The seat's keyboard and mouse use the WinUSB driver | |
+
+## What it does in practice
+
+One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), measured in December 2026, mostly single runs:
+
+- Two WoW Forever clients on the one 3080 Ti for 2 h 20 min, second seat at 2560×1440: median 87 fps, 5% low 59, no disconnects.
+- Factorio on the second seat: an hour, median 101 fps.
+- Input: median 0.4 ms from our sender to the program in the seat. Sound: 38 ms from one output to the other.
+- The Snipping Tool works in the first seat and does not dim the second one.
+
+## Limits
+
+- **Two seats, not more.** Windows allows one active child session.
+- The seat lives inside your session: sign out and it closes.
+- **Windows build matters.** Signing in a *different* user was refused on 26300.9457 and works on 26300.9974. We tested only Windows 11 Pro.
+- The second account needs a password.
+- Games can tell that they run in a remote session (`SM_REMOTESESSION`). WoW and Factorio do not mind. Kernel anti-cheats: not tested.
+- Not tested: Win+L, sleep, other people's hardware. Caps Lock and Num Lock lights do not follow the keyboard.
+- The tray menu and messages are in Russian.
+- The binaries are not signed. In a test VM Defender once removed `Seat.exe` as `Trojan:Win32/Bearfoos.A!ml`, a machine-learning
+  guess: a small unsigned program that runs as SYSTEM and moves keyboards between drivers does look like one. That is why there is
+  no download here, only sources.
+
+## Trying it
+
+You need Visual Studio Build Tools (C++), and OpenSSL 3 and zlib as `include`, `lib`, `bin`.
+
+1. Get FreeRDP 3.35.0, apply [`freerdp.patch`](freerdp.patch), build it with [`build-freerdp.cmd`](build-freerdp.cmd); the folder layout is at the top of that file.
+2. Run `build.cmd`. The result is in `dist`.
+3. Create a local Windows account with a password for the second person and sign in to it once.
+4. Copy `seat.example.json` to `seat.json` and fill it in:
+
+   | Key | Meaning |
+   |---|---|
+   | `user`, `password` | The second account. On install the password is encrypted (DPAPI, readable by administrators) and `seat.json` is deleted |
+   | `monitor` | Part of the monitor's device path, such as `AOC2790`: `Get-PnpDevice -Class Monitor -PresentOnly` |
+   | `size`, `scale` | Resolution and desktop scale in percent |
+   | `devices` | `vid:pid` of the seat's keyboard and mouse: `Get-PnpDevice -Class Mouse,Keyboard -PresentOnly`. Each must match exactly one connected device. **Do not put your own keyboard here** |
+   | `sound` | Part of the name of the output for the seat |
+   | `hold`, `games` | Optional: while one of `games` runs in the seat, a file `hold` exists. We use it to pause background GPU jobs |
+
+5. Run `install.ps1` (asks for administrator rights once), then *Открыть* ("Open") in the tray icon.
+
+`install.ps1 -Remove` uninstalls. Logs are in `C:\ProgramData\Seat`. If a keyboard or mouse stays dead after a crash, start the
+`Seat` service again: it gives the devices back. By hand: remove the device in Device Manager and scan for hardware changes.
+
+## Related work
+
+- [OpenStreamMS](https://github.com/OpenstreamCo/OpenStreamMultiSeat): local seats and Moonlight streaming, more than two seats, an installer. Needs Windows to allow several sessions.
+- [Duo](https://github.com/DuoStream/Duo): streaming to several people at once.
+- [RETSAR](https://github.com/kazah-png/RETSAR): also builds on child sessions.
+
+Made by a human and [Claude](https://claude.com/claude-code), mostly for the fun of the road. MIT license.

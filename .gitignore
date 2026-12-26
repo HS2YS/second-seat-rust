@@ -1,0 +1,5 @@
+/dist/
+/freerdp/
+/seat.json
+/install.log
+__pycache__/
