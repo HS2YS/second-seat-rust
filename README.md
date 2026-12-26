@@ -84,26 +84,14 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 
 ## Trying it
 
-You need Visual Studio Build Tools (C++), and OpenSSL 3 and zlib as `include`, `lib`, `bin`.
+Give it to your AI agent (Claude Code, Codex or another one that can run commands):
 
-1. Get FreeRDP 3.35.0, apply [`freerdp.patch`](freerdp.patch), build it with [`build-freerdp.cmd`](build-freerdp.cmd); the folder layout is at the top of that file.
-2. Run `build.cmd`. The result is in `dist`.
-3. Create a local Windows account with a password for the second person and sign in to it once.
-4. Copy `seat.example.json` to `seat.json` and fill it in:
+> Read AGENTS.md in github.com/cziberpv/second-seat and set up a second seat on this PC.
 
-   | Key | Meaning |
-   |---|---|
-   | `user`, `password` | The second account. On install the password is encrypted (DPAPI, readable by administrators) and `seat.json` is deleted |
-   | `monitor` | Part of the monitor's device path, such as `AOC2790`: `Get-PnpDevice -Class Monitor -PresentOnly` |
-   | `size`, `scale` | Resolution and desktop scale in percent |
-   | `devices` | `vid:pid` of the seat's keyboard and mouse: `Get-PnpDevice -Class Mouse,Keyboard -PresentOnly`. Each must match exactly one connected device. **Do not put your own keyboard here** |
-   | `sound` | Part of the name of the output for the seat |
-   | `hold`, `games` | Optional: while one of `games` runs in the seat, a file `hold` exists. We use it to pause background GPU jobs |
+[AGENTS.md](AGENTS.md) has every step with a way to check it, and works just as well by hand. In short: build FreeRDP with our patch,
+run `build.cmd`, describe the seat in `seat.json`, run `install.ps1`, press *Открыть* ("Open") in the tray icon.
 
-5. Run `install.ps1` (asks for administrator rights once), then *Открыть* ("Open") in the tray icon.
-
-`install.ps1 -Remove` uninstalls. Logs are in `C:\ProgramData\Seat`. If a keyboard or mouse stays dead after a crash, start the
-`Seat` service again: it gives the devices back. By hand: remove the device in Device Manager and scan for hardware changes.
+`install.ps1 -Remove` uninstalls. If a keyboard or mouse stays dead after a crash, restart the `Seat` service or reboot: it gives the devices back.
 
 ## Related work
 
