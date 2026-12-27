@@ -258,7 +258,7 @@ class SetupForm : Form
 
     readonly TableLayoutPanel table = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3, Padding = new Padding(18, 14, 18, 14) };
     readonly ComboBox monitor = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, sound = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, user = new ComboBox();
-    readonly TextBox password = new TextBox { UseSystemPasswordChar = true }; readonly Label mouse = new Label(), keyboard = new Label(), said = new Label { AutoSize = true };
+    readonly TextBox password = new TextBox { UseSystemPasswordChar = true }; readonly Label mouse = new Label(), keyboard = new Label(), said = new Label { AutoSize = true }, about = new Label { ForeColor = SystemColors.GrayText, AutoSize = true, Margin = new Padding(3, 0, 3, 8) };
     readonly Button findMouse = new Button { Text = "Find" }, findKeyboard = new Button { Text = "Find" }, go = new Button { Text = Setup.Installed ? "Update" : "Install" };
     readonly Dictionary<string, object> settings = Setup.Current; readonly SecurityIdentifier owner = Account.AtTheScreen();
     string mouseId, keyboardId; IntPtr clicked; Label wanted; int moved; bool done;
@@ -272,20 +272,28 @@ class SetupForm : Form
 
         Wide(new Label { Text = "What belongs to the second person?", Font = Big, AutoSize = true, Margin = new Padding(3, 0, 3, 10) });
         Row("Monitor", monitor, null); Row("Sound", sound, null); Row("Mouse", mouse, findMouse); Row("Keyboard", keyboard, findKeyboard); Row("Windows account", user, null); Row("Password", password, null);
-        Wide(new Label { Text = Setup.KnowsPassword ? "Leave the password empty to keep the saved one." : "Pick a local account, or type a new name and password to create one.", ForeColor = SystemColors.GrayText, AutoSize = true, Margin = new Padding(3, 0, 3, 8) });
+        Wide(about); user.TextChanged += (s, e) => Explain();
         Wide(said); go.AutoSize = true; go.Padding = new Padding(14, 3, 14, 3); go.Anchor = AnchorStyles.Right; table.Controls.Add(go); table.SetColumnSpan(go, 3); Controls.Add(table);
 
         monitor.DropDown += (s, e) => Fill(monitor, Hardware.SpareMonitors(), ""); sound.DropDown += (s, e) => Fill(sound, Hardware.Sounds(), ""); monitor.SelectionChangeCommitted += (s, e) => Flash((Choice)monitor.SelectedItem);
         findMouse.Click += (s, e) => Find(mouse, "Now move the mouse of the second person, not the one you are holding."); findKeyboard.Click += (s, e) => Find(keyboard, "Now press any key on the keyboard of the second person.");
         go.Click += async (s, e) => { if (done) Close(); else await Install(); };
 
-        Fill(monitor, Hardware.SpareMonitors(), Was("monitor")); Fill(sound, Hardware.Sounds(), Was("sound")); user.Items.AddRange(Account.Others(owner)); user.Text = Was("user"); if (user.Text == "" && user.Items.Count == 1) user.SelectedIndex = 0;
+        Fill(monitor, Hardware.SpareMonitors(), Was("monitor")); Fill(sound, Hardware.Sounds(), Was("sound")); user.Items.AddRange(Account.Others(owner)); user.Text = Was("user"); if (user.Text == "" && user.Items.Count == 1) user.SelectedIndex = 0; Explain();
         var devices = settings.ContainsKey("devices") ? ((System.Collections.IEnumerable)settings["devices"]).Cast<string>().ToList() : new List<string>();
         mouse.Text = keyboard.Text = "press Find"; if (devices.Count > 0) { mouseId = devices[0]; keyboardId = devices[devices.Count - 1]; mouse.Text = mouseId; keyboard.Text = keyboardId; }
         if (monitor.Items.Count == 0) Say("No second monitor found. Plug it in and switch it on.", true);
     }
 
     string Was(string key) { return settings.ContainsKey(key) ? settings[key] as string ?? "" : ""; }
+
+    bool Remembered { get { return Setup.KnowsPassword && user.Text.Trim() == Was("user"); } }
+
+    void Explain()
+    {
+        var name = user.Text.Trim(); var exists = user.Items.Cast<string>().Any(u => u.Equals(name, StringComparison.OrdinalIgnoreCase));
+        about.Text = name == "" ? "Pick a local account, or type a new name and password to create one." : !exists ? "There is no account called " + name + " yet. It will be created with the password you type." : Remembered ? "Leave the password empty to keep the saved one." : "Type the password " + name + " signs in with.";
+    }
 
     void Row(string name, Control what, Button button)
     {
@@ -352,7 +360,7 @@ class SetupForm : Form
     string Missing(Choice screen, Choice ear)
     {
         if (screen == null) return "Choose the monitor."; if (ear == null) return "Choose the sound output."; if (mouseId == null) return "Find the mouse."; if (keyboardId == null) return "Find the keyboard.";
-        if (user.Text.Trim() == "") return "Choose the Windows account."; if (password.Text == "" && !(Setup.KnowsPassword && user.Text.Trim() == Was("user"))) return "Type the password. Windows does not let an account without a password in.";
+        if (user.Text.Trim() == "") return "Choose the Windows account."; if (password.Text == "" && !Remembered) return "Type the password. Windows does not let an account without a password in.";
         return Hardware.Sounds().Count(s => s.Name.Contains(ear.Name)) > 1 ? "Two sound outputs are called " + ear.Name + ". Rename one in Settings > System > Sound." : null;
     }
 
