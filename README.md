@@ -7,8 +7,8 @@ No custom drivers, no patched system files, one graphics card for both.**
 
 [![Two people at one PC: one takes a screenshot, the other keeps playing](media/second-seat.gif)](media/second-seat.mp4)
 
-We wanted to play WoW together at home on one PC. The commercial tool we tried did work, but it broke the Snipping Tool,
-and then its trial ended. So we went looking for how Windows itself could do it. It turned out that nearly
+We wanted to play WoW together at home on one PC. ASTER, the commercial multiseat tool we tried, did work, but it broke the
+Snipping Tool, and then its trial ended. So we went looking for how Windows itself could do it. It turned out that nearly
 everything needed is already in the box; this repository is the glue, about 1,700 lines, and
 [**what we found on the way**](FINDINGS.md), which is probably the more useful part.
 
