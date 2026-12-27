@@ -62,15 +62,24 @@ static class UsbDevice
 
     static string Prefix(string id) { var p = id.ToUpperInvariant().Split(':'); return "VID_" + p[0] + "&PID_" + p[1]; }
 
+    static List<KeyValuePair<Node, string>> Find(IntPtr set, string id)
+    {
+        var found = new List<KeyValuePair<Node, string>>(); var node = new Node { Size = Marshal.SizeOf(typeof(Node)) }; var name = new char[400]; int n;
+        for (int i = 0; SetupDiEnumDeviceInfo(set, i, ref node); i++)
+            if (SetupDiGetDeviceInstanceIdW(set, ref node, name, name.Length, out n)) { var full = new string(name, 0, n - 1); if (full.StartsWith("USB\\" + Prefix(id) + "\\", StringComparison.OrdinalIgnoreCase)) found.Add(new KeyValuePair<Node, string>(node, full)); }
+        return found;
+    }
+
+    static IntPtr Connected() { return SetupDiGetClassDevsW(IntPtr.Zero, "USB", IntPtr.Zero, 6); }
+
+    public static int Count(string id) { var set = Connected(); try { return Find(set, id).Count; } finally { SetupDiDestroyDeviceInfoList(set); } }
+
     static void With(string id, Action<IntPtr, Node, string> work)
     {
-        var set = SetupDiGetClassDevsW(IntPtr.Zero, "USB", IntPtr.Zero, 6); var found = new List<KeyValuePair<Node, string>>();
+        var set = Connected();
         try
         {
-            var node = new Node { Size = Marshal.SizeOf(typeof(Node)) }; var name = new char[400]; int n;
-            for (int i = 0; SetupDiEnumDeviceInfo(set, i, ref node); i++)
-                if (SetupDiGetDeviceInstanceIdW(set, ref node, name, name.Length, out n)) { var full = new string(name, 0, n - 1); if (full.StartsWith("USB\\" + Prefix(id) + "\\", StringComparison.OrdinalIgnoreCase)) found.Add(new KeyValuePair<Node, string>(node, full)); }
-            if (found.Count != 1) throw new Exception("found " + found.Count + " devices, need exactly one");
+            var found = Find(set, id); if (found.Count != 1) throw new Exception("found " + found.Count + " devices, need exactly one");
             work(set, found[0].Key, found[0].Value);
         }
         finally { SetupDiDestroyDeviceInfoList(set); }

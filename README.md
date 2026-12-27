@@ -79,19 +79,25 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 - Only a keyboard and a mouse move to the seat. Gamepads do not, and we have not tried them.
 - Not tested: Win+L, sleep, other people's hardware. Caps Lock and Num Lock lights do not follow the keyboard.
 - The binaries are not signed. In a test VM Defender once removed `Seat.exe` as `Trojan:Win32/Bearfoos.A!ml`, a machine-learning
-  guess: a small unsigned program that runs as SYSTEM and moves keyboards between drivers does look like one. That is why there is
-  no download here, only sources.
+  guess: a small unsigned program that runs as SYSTEM and moves keyboards between drivers does look like one. Windows will also warn
+  about an unknown publisher. If that worries you, build it yourself.
 
 ## Trying it
 
-Give it to your AI agent (Claude Code, Codex or another one that can run commands):
+1. Download `SecondSeatSetup.exe` from [Releases](https://github.com/cziberpv/second-seat/releases) and run it.
+2. Choose the monitor and the sound output of the second person. Press *Find* and move their mouse, then press a key on their keyboard.
+3. Choose their Windows account, or type a name and a password for a new one.
+4. Press *Install*, then *Open* in the tray icon.
+
+Settings > Apps changes the choice or uninstalls.
+
+To build it yourself, or if something goes wrong, give it to your AI agent (Claude Code, Codex or another one that can run commands):
 
 > Read AGENTS.md in github.com/cziberpv/second-seat and set up a second seat on this PC.
 
-[AGENTS.md](AGENTS.md) has every step with a way to check it, and works just as well by hand. In short: build FreeRDP with our patch,
-run `build.cmd`, describe the seat in `seat.json`, run `install.ps1`, press *Open* in the tray icon.
+[AGENTS.md](AGENTS.md) has every step with a way to check it, and works just as well by hand.
 
-`install.ps1 -Remove` uninstalls. If a keyboard or mouse stays dead after a crash, restart the `Seat` service or reboot: it gives the devices back.
+If a keyboard or mouse stays dead after a crash, restart the `Seat` service or reboot: it gives the devices back.
 
 ## Related work
 

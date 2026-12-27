@@ -28,6 +28,9 @@ Windows while the seat is open. Tell them that, and settle these with them, beca
 
 If the wrong keyboard is taken: closing the seat, restarting the `Seat` service or rebooting gives every device back.
 
+**The short way.** If the person just wants it to work, they need no build: `SecondSeatSetup.exe` from github.com/cziberpv/second-seat/releases
+asks the same questions in a window and finds the mouse and the keyboard by itself. Then go to step 7. Steps 1 to 6 are for building it yourself.
+
 ## 1. Tools
 
 Goal: a C++ compiler, CMake, Ninja, git.
@@ -57,7 +60,8 @@ Goes wrong: CMake cannot find OpenSSL or zlib (look at the layout of `ssl`), or 
 
 ## 3. Build
 
-Run `.\build.cmd`. It ends with `BUILT`. Goal: `dist` with `Seat.exe`, `seatview.exe`, `seateye.exe`, `seatlink.dll` and the libraries.
+Run `.\build.cmd`. It ends with `BUILT`. Goal: `dist` with `Seat.exe`, `seatview.exe`, `seateye.exe`, `seatlink.dll` and the libraries,
+and `SecondSeatSetup.exe`, which carries all of `dist` inside.
 
 Check that `seatlink.dll` finds everything it needs. `0` means a DLL is missing in `dist`, usually zlib or OpenSSL under another name:
 
@@ -68,16 +72,16 @@ Add-Type -Name N -Namespace W -MemberDefinition '[DllImport("kernel32", CharSet 
 
 ## 4. The second account
 
-Create it if needed (`New-LocalUser`, then `Add-LocalGroupMember -SID S-1-5-32-545`). Ask the person to sign in to it once the
+The setup creates it if there is no account with this name. Ask the person to sign in to it once the
 normal way, get through the first-run screens, and **sign out**, not just switch back.
 
 ## 5. seat.json
 
-Copy `seat.example.json` to `seat.json` next to `install.ps1`.
+The person can run `SecondSeatSetup.exe` and choose everything in its window. To do it without the window, copy `seat.example.json` to `seat.json`.
 
 | Key | Meaning | Where to find it |
 |---|---|---|
-| `user`, `password` | The second account. The installer encrypts the password (DPAPI, readable by administrators) and deletes this file. Let the person type it in themselves | |
+| `user`, `password` | The second account. The setup encrypts the password (DPAPI, readable by administrators) and deletes this file. Let the person type it in themselves | |
 | `monitor` | A unique part of the monitor's device path, such as `AOC2790` | `Get-PnpDevice -Class Monitor -PresentOnly`, second part of `InstanceId`. For two identical monitors take the `UID…` at its end |
 | `size`, `scale` | The seat's resolution and desktop scale in percent | The recommended values in Settings > Display with that monitor selected, or ask |
 | `devices` | `vid:pid` of the seat's keyboard and mouse, USB only. Each must match exactly one connected device, so two identical mice will not do | `Get-PnpDevice -Class Mouse,Keyboard -PresentOnly`, `VID_` and `PID_` in `InstanceId` |
@@ -87,8 +91,13 @@ Copy `seat.example.json` to `seat.json` next to `install.ps1`.
 
 ## 6. Install
 
-Run `install.ps1` in the first person's own session. One UAC prompt. It ends with `installed, service Running`, and a tray icon appears.
-Later runs without `seat.json` update the program and keep the settings; close the seat first.
+In the first person's own session, one UAC prompt:
+
+```powershell
+(Start-Process "$PWD\SecondSeatSetup.exe" "/quiet `"$PWD\seat.json`"" -Wait -PassThru).ExitCode; Get-Content "$env:TEMP\second-seat-setup.log"
+```
+
+It ends with `0` and `installed`, and a tray icon appears. `/quiet` without a file updates the program and keeps the settings; close the seat first.
 
 ## 7. Open it and check
 
@@ -130,7 +139,7 @@ Read `service.log` first, then `log\link.log` and `log\freerdp.log`.
 
 `C:\ProgramData\Seat\seat.json` holds the settings after the install and can be edited there while the seat is closed.
 
-Uninstall: `install.ps1 -Remove`. It leaves the account in *Remote Desktop Users* and leaves the account itself.
+Uninstall: Settings > Apps, or `SecondSeatSetup.exe /remove /quiet`. It leaves the account in *Remote Desktop Users* and leaves the account itself.
 
 Stuck, or fixed something others will hit too? Open an issue or a pull request at github.com/cziberpv/second-seat with the Windows build, the end of
 `service.log` and what you changed. Remove account names from the logs first, and ask the person before posting.
@@ -146,6 +155,7 @@ Stuck, or fixed something others will hit too? Open an issue or a pull request a
 | `seatsound.cpp` | `hear` and `speak`: the sound |
 | `Session.cs` | Starting processes in other sessions, child session calls |
 | `SeatDoor.cs`, `SeatTray.cs`, `SeatPause.cs` | The pipe between the service and the tray, the tray icon, the `hold` file |
+| `SeatSetup.cs` | The setup: the window, `/quiet`, `/remove` |
 | `seateye.cpp` | Test helper: records what arrives inside the seat |
 
 Whatever the program changes in Windows goes into `changed.json` **before** it is changed. That is what makes it safe to crash. Keep it that way.
