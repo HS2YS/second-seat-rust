@@ -47,8 +47,8 @@ class Link
     {
         var name = "seat-link-" + Guid.NewGuid().ToString("N"); pipe = Pipes.Create(name, Session.User(owner));
         process = Session.Start(owner, Files.Bin + "Seat.exe", "link " + name + " \"" + Files.Log + "\"");
-        var came = pipe.BeginWaitForConnection(null, null); if (!came.AsyncWaitHandle.WaitOne(15000)) { process.Kill(); throw new Exception("Подключение не запустилось"); }
-        pipe.EndWaitForConnection(came); if (Pipes.ProcessOf(pipe) != process.Pid) throw new Exception("На место подключения пришла чужая программа");
+        var came = pipe.BeginWaitForConnection(null, null); if (!came.AsyncWaitHandle.WaitOne(15000)) { process.Kill(); throw new Exception("The link process did not start"); }
+        pipe.EndWaitForConnection(came); if (Pipes.ProcessOf(pipe) != process.Pid) throw new Exception("Another program answered instead of the link process");
         to = Pipes.Writer(pipe); from = Pipes.Reader(pipe);
     }
 
@@ -144,8 +144,8 @@ class Seat
         {
             if (stopping || asked == "close") { asked = null; throw new OperationCanceledException(); }
             if (link.Problem != null) throw new Exception(link.Problem);
-            if (link.Lost) throw new Exception(otherwise + ": связь со вторым местом оборвалась");
-            if (DateTime.UtcNow > end) throw new Exception(otherwise + " за " + seconds + " с");
+            if (link.Lost) throw new Exception(otherwise + ": the connection to the seat was lost");
+            if (DateTime.UtcNow > end) throw new Exception(otherwise + " within " + seconds + " s");
             Thread.Sleep(100);
         }
     }
@@ -154,7 +154,7 @@ class Seat
 
     void Open()
     {
-        Step("Ищу монитор"); if (Files.Changed() != null) Restore();
+        Step("Looking for the monitor"); if (Files.Changed() != null) Restore();
         var seat = Files.Config(); var who = (SecurityIdentifier)new NTAccount(Environment.MachineName, seat.user).Translate(typeof(SecurityIdentifier));
         foreach (var old in Directory.GetFiles(Files.Log, "*.log")) File.Delete(old);
         link = new Link(owner);
@@ -162,17 +162,17 @@ class Seat
         var changed = new Changed { owner = owner, children = Session.ChildrenAllowed, boot = Boot(), devices = seat.devices.ToList(), settings = Wanted.Select(s => new Setting { path = s.path, name = s.name, value = Current(s) }).ToList() };
         Files.Remember(changed); foreach (var s in Wanted) Apply(s);
         Session.ChildrenAllowed = true;
-        const int NotFound = 3; var answer = Arrange("apart", owner, seat.monitor); if (answer != 0) throw new Exception(answer == NotFound ? "Не нашёл монитор " + seat.monitor + ". Включён ли он?" : "Windows не отдала монитор " + seat.monitor);
+        const int NotFound = 3; var answer = Arrange("apart", owner, seat.monitor); if (answer != 0) throw new Exception(answer == NotFound ? "Monitor " + seat.monitor + " not found. Is it on?" : "Windows did not give up monitor " + seat.monitor);
 
-        Step("Вхожу под " + seat.user); Session.AllowUnlock(who); WakeRemoteDesktop(); link.Connect(seat, Files.Password());
-        Until(() => link.Inside != null, 60, "Windows не пустила " + seat.user);
-        inside = link.Inside.Value; Until(() => Session.User(inside) != null, 20, "Вход " + seat.user + " не завершился");
-        if (Session.User(inside) != who) throw new Exception("Во втором месте оказался не тот пользователь");
+        Step("Signing in as " + seat.user); Session.AllowUnlock(who); WakeRemoteDesktop(); link.Connect(seat, Files.Password());
+        Until(() => link.Inside != null, 60, "Windows did not let " + seat.user + " in");
+        inside = link.Inside.Value; Until(() => Session.User(inside) != null, 20, seat.user + " did not finish signing in");
+        if (Session.User(inside) != who) throw new Exception("The wrong user is in the second seat");
         changed.session = inside; Files.Remember(changed);
 
-        Step("Жду рабочий стол"); Until(() => Process.GetProcessesByName("explorer").Any(p => p.SessionId == inside), 120, "Рабочий стол не появился");
-        Step("Забираю мышь и клавиатуру"); foreach (var d in seat.devices) UsbDevice.Take(d);
-        Step("Запускаю ввод и картинку");
+        Step("Waiting for the desktop"); Until(() => Process.GetProcessesByName("explorer").Any(p => p.SessionId == inside), 120, "The desktop did not appear");
+        Step("Taking the mouse and keyboard"); foreach (var d in seat.devices) UsbDevice.Take(d);
+        Step("Starting input and picture");
         link.Tell("devices " + string.Join(" ", seat.devices));
         kept.Add(new Kept(inside, "seatview.exe", "send \"" + Path.Combine(Files.Log, "send.log") + "\" " + Forever));
         kept.Add(new Kept(owner, "seatview.exe", "show \"" + Path.Combine(Files.Log, "show.log") + "\" " + Forever + " \"" + seat.monitor + "\""));
@@ -181,7 +181,7 @@ class Seat
             kept.Add(new Kept(owner, "seatview.exe", "speak \"" + Path.Combine(Files.Log, "speak.log") + "\" " + Forever + " \"" + seat.sound + "\""));
             kept.Add(new Kept(inside, "seatview.exe", "hear \"" + Path.Combine(Files.Log, "hear.log") + "\" " + Forever));
         }
-        open = true; Files.Note("open in session " + inside + " on " + seat.monitor); board.Show(Phase.Open, "с " + DateTime.Now.ToString("HH:mm"));
+        open = true; Files.Note("open in session " + inside + " on " + seat.monitor); board.Show(Phase.Open, "since " + DateTime.Now.ToString("HH:mm"));
     }
 
     void Test(string what)
@@ -194,7 +194,7 @@ class Seat
     {
         if (!link.Lost) { foreach (var k in kept) k.Check(); Unlock(); return; }
         Files.Note("link lost"); var end = DateTime.UtcNow.AddSeconds(5); while (!Session.Disconnected(inside) && Session.User(inside) != null && DateTime.UtcNow < end) Thread.Sleep(100);
-        if (!Session.Disconnected(inside)) Close("сеанс завершился сам"); else if (DateTime.UtcNow - returned < TimeSpan.FromMinutes(1)) Close("связь обрывается снова и снова"); else Return();
+        if (!Session.Disconnected(inside)) Close("the session ended by itself"); else if (DateTime.UtcNow - returned < TimeSpan.FromMinutes(1)) Close("the connection keeps dropping"); else Return();
     }
 
     void Unlock()
@@ -206,7 +206,7 @@ class Seat
 
     void Return()
     {
-        Step("Связь оборвалась, возвращаю"); var seat = Files.Config(); var end = DateTime.UtcNow.AddSeconds(60);
+        Step("Connection lost, going back"); var seat = Files.Config(); var end = DateTime.UtcNow.AddSeconds(60);
         foreach (var log in new[] { "link", "freerdp" }) File.Copy(Path.Combine(Files.Log, log + ".log"), Path.Combine(Files.Log, log + ".lost.log"), true);
         while (true)
         {
@@ -214,18 +214,18 @@ class Seat
             try
             {
                 WakeRemoteDesktop();
-                link = new Link(owner); link.Connect(seat, Files.Password()); Until(() => link.Inside != null, 20, "Windows не пустила " + seat.user); break;
+                link = new Link(owner); link.Connect(seat, Files.Password()); Until(() => link.Inside != null, 20, "Windows did not let " + seat.user + " in"); break;
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception e) { Files.Note("no way back yet: " + e.Message); if (DateTime.UtcNow > end) throw; Thread.Sleep(1000); }
         }
-        if (link.Inside != inside) throw new Exception("Прежний сеанс не вернулся");
-        link.Tell("devices " + string.Join(" ", seat.devices)); returned = DateTime.UtcNow; knocks = 0; Files.Note("back in session " + inside); board.Show(Phase.Open, "вернулось в " + DateTime.Now.ToString("HH:mm"));
+        if (link.Inside != inside) throw new Exception("The old session did not come back");
+        link.Tell("devices " + string.Join(" ", seat.devices)); returned = DateTime.UtcNow; knocks = 0; Files.Note("back in session " + inside); board.Show(Phase.Open, "again since " + DateTime.Now.ToString("HH:mm"));
     }
 
     void Close(string why)
     {
-        board.Show(Phase.Closing, "Закрываю"); open = false;
+        board.Show(Phase.Closing, ""); open = false;
         foreach (var k in kept) k.Kill(); kept.Clear();
         if (link != null) { link.Close(); link = null; }
         Restore(); Files.Note("closed" + (why == "" ? "" : ": " + why)); board.Show(Phase.Closed, why);
@@ -243,7 +243,7 @@ class Seat
         using (var rdp = new ServiceController("TermService"))
             while (rdp.Status != ServiceControllerStatus.Running)
             {
-                if (DateTime.UtcNow > end) throw new Exception("Служба удалённого стола Windows не запускается: " + rdp.Status);
+                if (DateTime.UtcNow > end) throw new Exception("Windows Remote Desktop Services do not start: " + rdp.Status);
                 if (rdp.Status == ServiceControllerStatus.Stopped) rdp.Start();
                 Thread.Sleep(50); rdp.Refresh();
             }
@@ -261,7 +261,7 @@ class Seat
         foreach (var d in was.devices) try { UsbDevice.Give(d); } catch (Exception e) { Files.Note(d + " did not return: " + e.Message); stuck.Add(d); }
         foreach (var s in was.settings) Apply(s);
         if (!was.children) Session.ChildrenAllowed = false;
-        if (stuck.Count > 0) { was.devices = stuck; Files.Remember(was); throw new Exception("Windows не забрала обратно: " + string.Join(", ", stuck) + ". Проверь кабель и закрой место ещё раз"); }
+        if (stuck.Count > 0) { was.devices = stuck; Files.Remember(was); throw new Exception("Windows did not take back: " + string.Join(", ", stuck) + ". Check the cable and close the seat again"); }
         Files.Forget(); Files.Note("restored: " + string.Join(", ", was.settings.Select(s => s.name + "=" + Current(s))));
     }
 

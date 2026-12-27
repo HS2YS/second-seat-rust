@@ -25,7 +25,7 @@ class SeatTray : ApplicationContext
         icon.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) typeof(NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(icon, null); };
         act.Click += (s, e) => Ask(phase == Phase.Closed || phase == Phase.Failed ? "open" : "close");
         blink.Tick += (s, e) => { lit = !lit; Draw(); };
-        Show(Phase.Failed, "Служба не отвечает"); new Thread(Listen) { IsBackground = true }.Start(); pause = new SeatPause(() => known ? phase : (Phase?)null);
+        Show(Phase.Failed, "The service is not responding"); new Thread(Listen) { IsBackground = true }.Start(); pause = new SeatPause(() => known ? phase : (Phase?)null);
     }
 
     void Ask(string what) { try { var to = service; if (to != null) to.WriteLine(what); } catch (IOException) { } }
@@ -43,18 +43,18 @@ class SeatTray : ApplicationContext
                 }
             }
             catch (IOException) { } catch (TimeoutException) { } catch (UnauthorizedAccessException) { }
-            service = null; ui.BeginInvoke((Action)(() => { known = false; Show(Phase.Failed, "Служба не отвечает"); })); Thread.Sleep(2000);
+            service = null; ui.BeginInvoke((Action)(() => { known = false; Show(Phase.Failed, "The service is not responding"); })); Thread.Sleep(2000);
         }
     }
 
     void Show(Phase now, string text)
     {
         var fell = now == Phase.Failed && phase != Phase.Failed && known; phase = now;
-        var name = now == Phase.Open ? "открыто" : now == Phase.Opening ? "открывается" : now == Phase.Closing ? "закрывается" : now == Phase.Failed ? "не получилось" : "закрыто";
-        state.Text = "Второе место " + name + (text == "" ? "" : now == Phase.Open ? " " + text : ": " + text); icon.Text = state.Text.Length < 64 ? state.Text : state.Text.Substring(0, 62) + "…";
-        act.Text = now == Phase.Open ? "Закрыть" : now == Phase.Opening ? "Отменить" : now == Phase.Failed ? "Попробовать ещё раз" : "Открыть"; act.Enabled = now != Phase.Closing;
+        var name = now == Phase.Open ? "open" : now == Phase.Opening ? "opening" : now == Phase.Closing ? "closing" : now == Phase.Failed ? "failed" : "closed";
+        state.Text = "Second seat " + name + (text == "" ? "" : now == Phase.Open ? " " + text : ": " + text); icon.Text = state.Text.Length < 64 ? state.Text : state.Text.Substring(0, 62) + "…";
+        act.Text = now == Phase.Open ? "Close" : now == Phase.Opening ? "Cancel" : now == Phase.Failed ? "Try again" : "Open"; act.Enabled = now != Phase.Closing;
         blink.Enabled = now == Phase.Opening || now == Phase.Closing; lit = true; Draw();
-        if (fell) icon.ShowBalloonTip(15000, "Второе место", text, ToolTipIcon.Warning);
+        if (fell) icon.ShowBalloonTip(15000, "Second seat", text, ToolTipIcon.Warning);
     }
 
     void Draw()

@@ -34,7 +34,7 @@ static class SeatLink
         const int NobodyListens = 0x2000c; int why; var patience = Stopwatch.StartNew(); // TermService is "running" a few seconds before it starts to listen
         do { why = LinkOpen(Path.Combine(logs, "link.log"), (string)seat["user"], (string)seat["password"], size[0], size[1], Convert.ToInt32(seat["scale"]), (string)seat["sound"], (string)seat["tune"]); }
         while (why == NobodyListens && patience.Elapsed.TotalSeconds < 20 && Pause(500));
-        if (why != 0) { to.WriteLine("error Windows не пустила " + seat["user"] + ", код " + why.ToString("x8")); return; }
+        if (why != 0) { to.WriteLine("error Windows did not let " + seat["user"] + " in, code " + why.ToString("x8")); return; }
 
         new Thread(() => { try { string line; while ((line = from.ReadLine()) != null) if (line == "unlock") Unlock((string)seat["password"]); else Obey(line, logs); } catch (IOException) { } Environment.Exit(0); }) { IsBackground = true }.Start();
         new Thread(() => { uint? id; while ((id = Child()) == null) Thread.Sleep(100); to.WriteLine("session " + id); }) { IsBackground = true }.Start();

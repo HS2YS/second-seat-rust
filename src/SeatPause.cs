@@ -7,7 +7,7 @@ using System.Threading;
 // While a game runs in the seat the file `hold` exists, so that background GPU jobs know the card is taken.
 class SeatPause
 {
-    const string Why = "Seat: игра на втором месте"; static readonly TimeSpan Patience = TimeSpan.FromMinutes(3);
+    const string Why = "Seat: a game is running in the second seat"; static readonly TimeSpan Patience = TimeSpan.FromMinutes(3);
     readonly Func<Phase?> phase; readonly Timer timer; DateTime played;
 
     public SeatPause(Func<Phase?> phase) { this.phase = phase; timer = new Timer(_ => { try { Look(); } catch (IOException) { } catch (UnauthorizedAccessException) { } finally { timer.Change(5000, Timeout.Infinite); } }); timer.Change(1000, Timeout.Infinite); }

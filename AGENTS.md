@@ -115,18 +115,18 @@ After `Send-Seat close` the log must say `restored` and `closed`, and the keyboa
 
 ## 8. When it does not open
 
-Messages are in Russian. Read `service.log` first, then `log\link.log` and `log\freerdp.log`.
+Read `service.log` first, then `log\link.log` and `log\freerdp.log`.
 
 | In the log | Meaning | Do |
 |---|---|---|
-| `Ищу монитор`, `Вхожу под …`, `Жду рабочий стол`, `Забираю мышь и клавиатуру`, `Запускаю ввод и картинку` | Steps: looking for the monitor, signing in, waiting for the desktop, taking mouse and keyboard, starting input and picture | The last one shows where it stopped |
-| `Не нашёл монитор …` | Monitor not found | It is off, or `monitor` is wrong |
-| `Windows не пустила …, код …` | Windows refused the sign-in | Check the password by signing in normally. If it is right, look at event 226 in *Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational*: `0x80070005` means this Windows build does not allow another user in a child session. Update Windows |
-| `… код 0002000c` | Remote Desktop Services do not listen yet | Wait a little after a reboot, try again |
-| `Рабочий стол не появился` | No desktop within 120 s | Step 4 was skipped |
+| `Looking for the monitor`, `Signing in as …`, `Waiting for the desktop`, `Taking the mouse and keyboard`, `Starting input and picture` | The steps, in this order | The last one shows where it stopped |
+| `Monitor … not found` | | It is off, or `monitor` is wrong |
+| `Windows did not let … in, code …` | Windows refused the sign-in | Check the password by signing in normally. If it is right, look at event 226 in *Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational*: `0x80070005` means this Windows build does not allow another user in a child session. Update Windows |
+| `… code 0002000c` | Remote Desktop Services do not listen yet | Wait a little after a reboot, try again |
+| `The desktop did not appear` | | Step 4 was skipped |
 | `found N devices, need exactly one` | `devices` matches none or several | Fix the `vid:pid`, or use another device |
-| `did not return`, `Windows не забрала обратно` | A device was not given back | Replug it, restart the `Seat` service. By hand: remove the device in Device Manager, scan for hardware changes |
-| `Служба не отвечает` (tray) | The service is not running | `Get-Service Seat`, start it. If `Seat.exe` is gone, Defender took it, see README. Whether to allow it is the person's decision |
+| `did not return`, `Windows did not take back` | A device was not given back | Replug it, restart the `Seat` service. By hand: remove the device in Device Manager, scan for hardware changes |
+| `The service is not responding` (tray) | It is not running | `Get-Service Seat`, start it. If `Seat.exe` is gone, Defender took it, see README. Whether to allow it is the person's decision |
 
 `C:\ProgramData\Seat\seat.json` holds the settings after the install and can be edited there while the seat is closed.
 

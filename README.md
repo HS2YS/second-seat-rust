@@ -78,7 +78,6 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 - Games can tell that they run in a remote session (`SM_REMOTESESSION`). WoW and Factorio do not mind. Kernel anti-cheats: not tested.
 - Only a keyboard and a mouse move to the seat. Gamepads do not, and we have not tried them.
 - Not tested: Win+L, sleep, other people's hardware. Caps Lock and Num Lock lights do not follow the keyboard.
-- The tray menu and messages are in Russian.
 - The binaries are not signed. In a test VM Defender once removed `Seat.exe` as `Trojan:Win32/Bearfoos.A!ml`, a machine-learning
   guess: a small unsigned program that runs as SYSTEM and moves keyboards between drivers does look like one. That is why there is
   no download here, only sources.
@@ -90,7 +89,7 @@ Give it to your AI agent (Claude Code, Codex or another one that can run command
 > Read AGENTS.md in github.com/cziberpv/second-seat and set up a second seat on this PC.
 
 [AGENTS.md](AGENTS.md) has every step with a way to check it, and works just as well by hand. In short: build FreeRDP with our patch,
-run `build.cmd`, describe the seat in `seat.json`, run `install.ps1`, press *Открыть* ("Open") in the tray icon.
+run `build.cmd`, describe the seat in `seat.json`, run `install.ps1`, press *Open* in the tray icon.
 
 `install.ps1 -Remove` uninstalls. If a keyboard or mouse stays dead after a crash, restart the `Seat` service or reboot: it gives the devices back.
 
