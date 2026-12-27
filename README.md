@@ -76,6 +76,7 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 - **Windows build matters.** Signing in a *different* user was refused on 26300.9457 and works on 26300.9974. We tested only Windows 11 Pro.
 - The second account needs a password.
 - Games can tell that they run in a remote session (`SM_REMOTESESSION`). WoW and Factorio do not mind. Kernel anti-cheats: not tested.
+- Only a keyboard and a mouse move to the seat. Gamepads do not, and we have not tried them.
 - Not tested: Win+L, sleep, other people's hardware. Caps Lock and Num Lock lights do not follow the keyboard.
 - The tray menu and messages are in Russian.
 - The binaries are not signed. In a test VM Defender once removed `Seat.exe` as `Trojan:Win32/Bearfoos.A!ml`, a machine-learning
