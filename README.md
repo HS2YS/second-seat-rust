@@ -78,9 +78,9 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 - Games can tell that they run in a remote session (`SM_REMOTESESSION`). WoW and Factorio do not mind. Kernel anti-cheats: not tested.
 - Only a keyboard and a mouse move to the seat. Gamepads do not, and we have not tried them.
 - Not tested: Win+L, sleep, other people's hardware. Caps Lock and Num Lock lights do not follow the keyboard.
-- The binaries are not signed. In a test VM Defender once removed `Seat.exe` as `Trojan:Win32/Bearfoos.A!ml`, a machine-learning
-  guess: a small unsigned program that runs as SYSTEM and moves keyboards between drivers does look like one. Windows will also warn
-  about an unknown publisher. If that worries you, build it yourself.
+- The binaries are not signed, so Windows warns about an unknown publisher. Twice in our test VM Defender took a build for `Trojan:Win32/Bearfoos`,
+  a machine-learning guess: a small unsigned program that runs as SYSTEM and moves keyboards between drivers does look like one. The released
+  version went through install, use and uninstall there without a complaint, but that can change. If it worries you, build it yourself.
 
 ## Trying it
 

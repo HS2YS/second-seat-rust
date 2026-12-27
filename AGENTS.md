@@ -72,8 +72,8 @@ Add-Type -Name N -Namespace W -MemberDefinition '[DllImport("kernel32", CharSet 
 
 ## 4. The second account
 
-The setup creates it if there is no account with this name. Ask the person to sign in to it once the
-normal way, get through the first-run screens, and **sign out**, not just switch back.
+The setup creates it if there is no account with this name. In our test VM the seat opened with a brand-new account right away. If Windows
+shows its first-run screens instead, the person signs in to it once the normal way and **signs out**, not just switches back.
 
 ## 5. seat.json
 
@@ -85,7 +85,7 @@ The person can run `SecondSeatSetup.exe` and choose everything in its window. To
 | `monitor` | A unique part of the monitor's device path, such as `AOC2790` | `Get-PnpDevice -Class Monitor -PresentOnly`, second part of `InstanceId`. For two identical monitors take the `UID…` at its end |
 | `size`, `scale` | The seat's resolution and desktop scale in percent | The recommended values in Settings > Display with that monitor selected, or ask |
 | `devices` | `vid:pid` of the seat's keyboard and mouse, USB only. Each must match exactly one connected device, so two identical mice will not do | `Get-PnpDevice -Class Mouse,Keyboard -PresentOnly`, `VID_` and `PID_` in `InstanceId` |
-| `sound` | A unique part of the output's name | `Get-PnpDevice -Class AudioEndpoint -PresentOnly`. If two outputs have the same name, rename one in Settings > Sound |
+| `sound` | A unique part of the output's name. Empty: the default output of the PC | `Get-PnpDevice -Class AudioEndpoint -PresentOnly`. If two outputs have the same name, rename one in Settings > Sound |
 | `tune` | Leave `gfx=1 ack=1`. Other values crashed things, see FINDINGS | |
 | `hold`, `games` | Optional: while one of `games` runs in the seat, the file `hold` exists. For pausing background GPU jobs | |
 
@@ -132,7 +132,7 @@ Read `service.log` first, then `log\link.log` and `log\freerdp.log`.
 | `Monitor … not found` | | It is off, or `monitor` is wrong |
 | `Windows did not let … in, code …` | Windows refused the sign-in | Check the password by signing in normally. If it is right, look at event 226 in *Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational*: `0x80070005` means this Windows build does not allow another user in a child session. Update Windows |
 | `… code 0002000c` | Remote Desktop Services do not listen yet | Wait a little after a reboot, try again |
-| `The desktop did not appear` | | Step 4 was skipped |
+| `The desktop did not appear` | | See step 4 |
 | `found N devices, need exactly one` | `devices` matches none or several | Fix the `vid:pid`, or use another device |
 | `did not return`, `Windows did not take back` | A device was not given back | Replug it, restart the `Seat` service. By hand: remove the device in Device Manager, scan for hardware changes |
 | `The service is not responding` (tray) | It is not running | `Get-Service Seat`, start it. If `Seat.exe` is gone, Defender took it, see README. Whether to allow it is the person's decision |

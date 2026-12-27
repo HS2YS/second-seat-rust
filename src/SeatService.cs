@@ -170,7 +170,7 @@ class Seat
         if (Session.User(inside) != who) throw new Exception("The wrong user is in the second seat");
         changed.session = inside; Files.Remember(changed);
 
-        Step("Waiting for the desktop"); Until(() => Process.GetProcessesByName("explorer").Any(p => p.SessionId == inside), 120, "The desktop did not appear");
+        Step("Waiting for the desktop"); Until(() => Process.GetProcessesByName("explorer").Any(p => p.SessionId == inside), 120, "The desktop did not appear. If " + seat.user + " has never signed in on this PC, do it once the normal way and sign out");
         Step("Taking the mouse and keyboard"); foreach (var d in seat.devices) UsbDevice.Take(d);
         Step("Starting input and picture");
         link.Tell("devices " + string.Join(" ", seat.devices));

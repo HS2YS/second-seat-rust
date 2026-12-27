@@ -49,7 +49,7 @@ static class Hardware
             return found.Cast<ManagementObject>().Select(d => new KeyValuePair<string, string>((string)d["DeviceID"], (string)d["Name"])).ToList();
     }
 
-    public static List<Choice> Sounds() { return Present("AudioEndpoint").Where(d => d.Key.Contains("{0.0.0.")).Select(d => new Choice { Name = d.Value, Value = d.Value }).OrderBy(c => c.Name).ToList(); }
+    public static List<Choice> Sounds() { return Present("AudioEndpoint").Where(d => d.Key.Contains("{0.0.0.")).Select(d => new Choice { Name = d.Value, Value = d.Value }).OrderBy(c => c.Name).Concat(new[] { new Choice { Name = "The default output of this PC", Value = "" } }).ToList(); }
 
     static string PathOf(Screen screen) { var d = new Display { Size = Marshal.SizeOf(typeof(Display)) }; return EnumDisplayDevicesW(screen.DeviceName, 0, ref d, 1) ? d.Id : ""; }
 
@@ -169,12 +169,12 @@ static class Setup
         foreach (var p in Process.GetProcessesByName("Seat").Concat(Process.GetProcessesByName("seatview"))) if (p.MainModule.FileName.StartsWith(Bin, StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(10000); }
     }
 
+    // The installed Setup.exe carries nothing inside and only changes the settings or removes the program.
     static void Unpack()
     {
-        Directory.CreateDirectory(Bin); foreach (var old in Directory.GetFiles(Bin)) if (!old.Equals(Me, StringComparison.OrdinalIgnoreCase)) Patiently(() => File.Delete(old));
-        using (var zip = new ZipArchive(Assembly.GetExecutingAssembly().GetManifestResourceStream("dist")))
-            foreach (var f in zip.Entries.Where(f => f.Name != "")) using (var from = f.Open()) using (var to = File.Create(Path.Combine(Bin, f.Name))) from.CopyTo(to);
-        if (!Me.Equals(Kept, StringComparison.OrdinalIgnoreCase)) File.Copy(Me, Kept, true);
+        var inside = Assembly.GetExecutingAssembly().GetManifestResourceStream("dist"); if (inside == null) return;
+        Directory.CreateDirectory(Bin); foreach (var old in Directory.GetFiles(Bin)) Patiently(() => File.Delete(old));
+        using (var zip = new ZipArchive(inside)) foreach (var f in zip.Entries.Where(f => f.Name != "")) using (var from = f.Open()) using (var to = File.Create(Path.Combine(Bin, f.Name))) from.CopyTo(to);
     }
 
     static void Save(Dictionary<string, object> settings, string password, SecurityIdentifier owner)
@@ -217,21 +217,24 @@ static class Setup
     {
         var owner = Account.AtTheScreen(); Quiet(); if (Installed) Run("sc.exe", "delete Seat");
         bool ours; using (var k = Registry.LocalMachine.OpenSubKey(Dumps)) ours = k != null && (string)k.GetValue("DumpFolder") == Crash; if (ours) Registry.LocalMachine.DeleteSubKey(Dumps);
-        using (var k = Registry.Users.OpenSubKey(owner.Value + Autostart, true)) if (k != null) k.DeleteValue("Seat", false); Registry.LocalMachine.DeleteSubKey(Programs, false);
+        using (var k = Registry.Users.OpenSubKey(owner.Value + Autostart, true)) if (k != null) k.DeleteValue("Seat", false); Registry.LocalMachine.DeleteSubKey(Programs, false); StepOut();
         foreach (var folder in new[] { Bin, Files.Data }) if (Directory.Exists(folder)) Patiently(() => Directory.Delete(folder, true));
     }
 
     [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern bool MoveFileExW(string from, string to, int how);
 
-    // An exe cannot delete its own folder.
-    static void RemoveFromOutside(string[] args) { var copy = Path.Combine(Path.GetTempPath(), "second-seat-remove.exe"); File.Copy(Me, copy, true); MoveFileExW(copy, null, 4); Process.Start(copy, string.Join(" ", args)); }
+    // A running exe cannot be deleted, but it can be moved out of the folder being deleted.
+    static void StepOut()
+    {
+        if (!Me.Equals(Kept, StringComparison.OrdinalIgnoreCase)) return; const int AfterReboot = 4;
+        var aside = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp", Path.GetRandomFileName()); File.Move(Me, aside); MoveFileExW(aside, null, AfterReboot);
+    }
 
     [STAThread] static int Main(string[] args)
     {
         var quiet = args.Contains("/quiet"); var remove = args.Contains("/remove"); File.WriteAllText(Log, "");
         try
         {
-            if (remove && Me.StartsWith(Bin, StringComparison.OrdinalIgnoreCase)) { RemoveFromOutside(args); return 0; }
             Application.EnableVisualStyles();
             if (!quiet && !remove) { Application.Run(new SetupForm()); return 0; }
             if (remove)
@@ -275,17 +278,17 @@ class SetupForm : Form
         Wide(about); user.TextChanged += (s, e) => Explain();
         Wide(said); go.AutoSize = true; go.Padding = new Padding(14, 3, 14, 3); go.Anchor = AnchorStyles.Right; table.Controls.Add(go); table.SetColumnSpan(go, 3); Controls.Add(table);
 
-        monitor.DropDown += (s, e) => Fill(monitor, Hardware.SpareMonitors(), ""); sound.DropDown += (s, e) => Fill(sound, Hardware.Sounds(), ""); monitor.SelectionChangeCommitted += (s, e) => Flash((Choice)monitor.SelectedItem);
+        monitor.DropDown += (s, e) => Fill(monitor, Hardware.SpareMonitors(), null); sound.DropDown += (s, e) => Fill(sound, Hardware.Sounds(), null); monitor.SelectionChangeCommitted += (s, e) => Flash((Choice)monitor.SelectedItem);
         findMouse.Click += (s, e) => Find(mouse, "Now move the mouse of the second person, not the one you are holding."); findKeyboard.Click += (s, e) => Find(keyboard, "Now press any key on the keyboard of the second person.");
         go.Click += async (s, e) => { if (done) Close(); else await Install(); };
 
-        Fill(monitor, Hardware.SpareMonitors(), Was("monitor")); Fill(sound, Hardware.Sounds(), Was("sound")); user.Items.AddRange(Account.Others(owner)); user.Text = Was("user"); if (user.Text == "" && user.Items.Count == 1) user.SelectedIndex = 0; Explain();
+        Fill(monitor, Hardware.SpareMonitors(), Was("monitor")); Fill(sound, Hardware.Sounds(), Was("sound")); user.Items.AddRange(Account.Others(owner)); user.Text = Was("user") ?? ""; if (user.Text == "" && user.Items.Count == 1) user.SelectedIndex = 0; Explain();
         var devices = settings.ContainsKey("devices") ? ((System.Collections.IEnumerable)settings["devices"]).Cast<string>().ToList() : new List<string>();
         mouse.Text = keyboard.Text = "press Find"; if (devices.Count > 0) { mouseId = devices[0]; keyboardId = devices[devices.Count - 1]; mouse.Text = mouseId; keyboard.Text = keyboardId; }
         if (monitor.Items.Count == 0) Say("No second monitor found. Plug it in and switch it on.", true);
     }
 
-    string Was(string key) { return settings.ContainsKey(key) ? settings[key] as string ?? "" : ""; }
+    string Was(string key) { return settings.ContainsKey(key) ? settings[key] as string : null; }
 
     bool Remembered { get { return Setup.KnowsPassword && user.Text.Trim() == Was("user"); } }
 
@@ -306,9 +309,9 @@ class SetupForm : Form
     void Fill(ComboBox box, List<Choice> choices, string chosen)
     {
         if (box.SelectedItem != null) chosen = ((Choice)box.SelectedItem).Value;
-        var same = chosen == "" ? null : choices.FirstOrDefault(c => ((c.Path ?? "") + c.Value).IndexOf(chosen, StringComparison.OrdinalIgnoreCase) >= 0);
-        if (same == null && chosen != "") choices.Insert(0, same = new Choice { Name = chosen + " (off)", Value = chosen, Path = chosen });
-        box.Items.Clear(); box.Items.AddRange(choices.ToArray()); box.SelectedItem = same ?? (box == monitor && choices.Count == 1 ? choices[0] : null);
+        var same = chosen == null ? null : choices.FirstOrDefault(c => chosen == "" ? c.Value == "" : ((c.Path ?? "") + c.Value).IndexOf(chosen, StringComparison.OrdinalIgnoreCase) >= 0);
+        if (same == null && chosen != null) choices.Insert(0, same = new Choice { Name = chosen + " (off)", Value = chosen, Path = chosen });
+        box.Items.Clear(); box.Items.AddRange(choices.ToArray()); box.SelectedItem = same ?? (choices.Count == 1 ? choices[0] : null);
     }
 
     void Say(string text, bool bad) { said.Text = text; said.ForeColor = bad ? Color.Firebrick : SystemColors.ControlText; }
@@ -327,7 +330,7 @@ class SetupForm : Form
         RegisterRawInputDevices(new[] { Mouse, Keyboard }.Select(u => new Watch { Page = 1, Usage = u, Flags = EvenInBackground, Window = Handle }).ToArray(), 2, Marshal.SizeOf(typeof(Watch)));
     }
 
-    void Find(Label what, string how) { wanted = what; moved = 0; what.Text = "waiting…"; Say(how, false); ActiveControl = null; }
+    void Find(Label what, string how) { wanted = what; moved = 0; if (what == mouse) mouseId = null; else keyboardId = null; what.Text = "waiting…"; Say(how, false); ActiveControl = null; }
 
     protected override void WndProc(ref Message m) { if (m.Msg == 0xff) Heard(m.LParam); base.WndProc(ref m); }
 
@@ -361,7 +364,7 @@ class SetupForm : Form
     {
         if (screen == null) return "Choose the monitor."; if (ear == null) return "Choose the sound output."; if (mouseId == null) return "Find the mouse."; if (keyboardId == null) return "Find the keyboard.";
         if (user.Text.Trim() == "") return "Choose the Windows account."; if (password.Text == "" && !Remembered) return "Type the password. Windows does not let an account without a password in.";
-        return Hardware.Sounds().Count(s => s.Name.Contains(ear.Name)) > 1 ? "Two sound outputs are called " + ear.Name + ". Rename one in Settings > System > Sound." : null;
+        return ear.Value != "" && Hardware.Sounds().Count(s => s.Name.Contains(ear.Name)) > 1 ? "Two sound outputs are called " + ear.Name + ". Rename one in Settings > System > Sound." : null;
     }
 
     async Task Install()
