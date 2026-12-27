@@ -91,6 +91,8 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 3. Choose their Windows account, or type a name and a password for a new one.
 4. Press *Install*, then *Open* in the tray icon.
 
+![The setup window: monitor, sound, mouse, keyboard and Windows account of the second person](media/setup.png)
+
 Settings > Apps changes the choice or uninstalls.
 
 To build it yourself, or if something goes wrong, give it to your AI agent (Claude Code, Codex or another one that can run commands):
