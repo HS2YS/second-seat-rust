@@ -3,6 +3,8 @@
 **A second person at the same Windows 11 PC, with their own monitor, keyboard, mouse, sound and Windows account.
 No custom drivers, no patched system files, one graphics card for both.**
 
+**[Download the installer](https://github.com/cziberpv/second-seat/releases/latest/download/SecondSeatSetup.exe)** · [How to use it](#trying-it) · [What it cannot do](#limits)
+
 [![Two people at one PC: one takes a screenshot, the other keeps playing](media/second-seat.gif)](media/second-seat.mp4)
 
 We wanted to play WoW together at home on one PC. The commercial tool we tried did work, but it broke the Snipping Tool,
