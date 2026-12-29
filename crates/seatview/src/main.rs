@@ -269,28 +269,27 @@ mod win_app {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
 
-        let res: windows::core::Result<Option<i32>> = match what.as_ref() {
-            "send" => capture::send(end).map(|()| None),
-            "show" => viewer::show(end, &where_arg).map(|()| None),
+        let res: windows::core::Result<()> = match what.as_ref() {
+            "send" => capture::send(end),
+            "show" => viewer::show(end, &where_arg),
             "hear" => {
                 sound::hear(end, &where_arg);
-                Ok(None)
+                Ok(())
             }
             "speak" => {
                 sound::speak(end, &where_arg);
-                Ok(None)
+                Ok(())
             }
             "apart" => return display::set_apart(&where_arg),
             "back" => {
                 display::put_back();
-                Ok(None)
+                Ok(())
             }
             _ => return 2,
         };
 
         match res {
-            Ok(Some(code)) => code,
-            Ok(None) => {
+            Ok(()) => {
                 note("finished");
                 0
             }

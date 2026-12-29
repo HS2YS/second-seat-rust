@@ -18,6 +18,16 @@ struct Seen {
     device: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FooterReport {
+    cursor_x: i32,
+    cursor_y: i32,
+    screen_w: i32,
+    screen_h: i32,
+    dpi: u32,
+    frequency: i64,
+}
+
 #[derive(Debug, Default)]
 struct EyeSummary {
     tally: BTreeMap<String, i32>,
@@ -41,27 +51,22 @@ impl EyeSummary {
         }
     }
 
-    fn write_footer<W: Write>(
-        &self,
-        writer: &mut W,
-        cursor_x: i32,
-        cursor_y: i32,
-        screen_w: i32,
-        screen_h: i32,
-        dpi: u32,
-        frequency: i64,
-    ) -> io::Result<()> {
+    fn write_footer<W: Write>(&self, writer: &mut W, report: FooterReport) -> io::Result<()> {
         writeln!(
             writer,
-            "cursor {cursor_x},{cursor_y}; relative total {},{}",
-            self.rel_x, self.rel_y
+            "cursor {},{}; relative total {},{}",
+            report.cursor_x, report.cursor_y, self.rel_x, self.rel_y
         )?;
         for (key, count) in &self.tally {
             writeln!(writer, "{count:>6} {key}")?;
         }
-        writeln!(writer, "screen {screen_w}x{screen_h} dpi {dpi}")?;
+        writeln!(
+            writer,
+            "screen {}x{} dpi {}",
+            report.screen_w, report.screen_h, report.dpi
+        )?;
         writeln!(writer, "typed {}", self.typed)?;
-        writeln!(writer, "frequency {frequency}")?;
+        writeln!(writer, "frequency {}", report.frequency)?;
         for entry in &self.seen {
             writeln!(
                 writer,
@@ -726,7 +731,15 @@ mod win {
             let mut guard = mutex.lock().unwrap_or_else(|e| e.into_inner());
             let State { out, summary } = &mut *guard;
             if let Some(mut writer) = out.take() {
-                let _ = summary.write_footer(&mut writer, p.x, p.y, cx, cy, dpi, freq);
+                let report = FooterReport {
+                    cursor_x: p.x,
+                    cursor_y: p.y,
+                    screen_w: cx,
+                    screen_h: cy,
+                    dpi,
+                    frequency: freq,
+                };
+                let _ = summary.write_footer(&mut writer, report);
                 let _ = writer.flush();
             }
         }
@@ -828,10 +841,16 @@ mod tests {
             device: true,
         });
 
+        let report = FooterReport {
+            cursor_x: 960,
+            cursor_y: 540,
+            screen_w: 1920,
+            screen_h: 1080,
+            dpi: 96,
+            frequency: 10_000_000,
+        };
         let mut out = Vec::new();
-        summary
-            .write_footer(&mut out, 960, 540, 1920, 1080, 96, 10_000_000)
-            .unwrap();
+        summary.write_footer(&mut out, report).unwrap();
         let text = String::from_utf8(out).unwrap();
         assert_eq!(
             text,
