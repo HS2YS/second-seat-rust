@@ -279,7 +279,9 @@ mod tests {
         };
         assert_eq!(valid.parse_size().unwrap(), (3840, 2160));
 
-        for bad in ["", "1920", "1920x", "x1080", "0x1080", "1920x0", "1x2x3", "axb"] {
+        for bad in [
+            "", "1920", "1920x", "x1080", "0x1080", "1920x0", "1x2x3", "axb",
+        ] {
             let cfg = SeatConfig {
                 size: bad.to_string(),
                 ..SeatConfig::default()

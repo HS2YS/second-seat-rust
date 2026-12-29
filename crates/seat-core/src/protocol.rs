@@ -111,10 +111,7 @@ impl Board {
         let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if guard.version == seen {
             if let Some(deadline) = Instant::now().checked_add(timeout) {
-                loop {
-                    let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-                        break;
-                    };
+                while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
                     if remaining.is_zero() {
                         break;
                     }
@@ -304,7 +301,10 @@ mod tests {
     fn board_sanitizes_newlines_and_tracks_version() {
         let board = Board::new();
         assert_eq!(board.current(), (1, "Closed|".to_string()));
-        assert_eq!(board.wait_since(0, Duration::ZERO), Some((1, "Closed|".to_string())));
+        assert_eq!(
+            board.wait_since(0, Duration::ZERO),
+            Some((1, "Closed|".to_string()))
+        );
         assert_eq!(board.wait_since(1, Duration::from_millis(5)), None);
 
         board.show(Phase::Failed, "line1\r\nline2\nline3");
@@ -356,7 +356,10 @@ mod tests {
             "test  load 1",
             "hello",
         ] {
-            assert!(!is_valid_door_command(invalid), "unexpectedly valid: {invalid:?}");
+            assert!(
+                !is_valid_door_command(invalid),
+                "unexpectedly valid: {invalid:?}"
+            );
         }
     }
 
@@ -390,7 +393,10 @@ mod tests {
             LinkCommand::Stir(30),
             LinkCommand::Rehearse,
         ] {
-            assert_eq!(LinkCommand::parse(&format!("{}\r\n", cmd.format())), Some(cmd));
+            assert_eq!(
+                LinkCommand::parse(&format!("{}\r\n", cmd.format())),
+                Some(cmd)
+            );
         }
         assert_eq!(LinkCommand::parse("stir nope"), None);
     }
