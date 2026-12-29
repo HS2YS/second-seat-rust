@@ -1078,28 +1078,32 @@ mod tests {
         assert_eq!(g, "0102030405060708090a0b0c0d0e0f10");
         assert_eq!(g.len(), 32);
 
-        let log_dir = Path::new("/logs");
+        let log_dir = Path::new("logs");
+        let apart_log = log_dir.join("apart.log");
+        let send_log = log_dir.join("send.log");
+        let show_log = log_dir.join("show.log");
+        let eye_log = log_dir.join("eye.log");
         assert_eq!(
             format_arrange_args("apart", log_dir, "AOC2790"),
-            "apart \"/logs/apart.log\" 0 \"AOC2790\""
+            format!("apart \"{}\" 0 \"AOC2790\"", apart_log.display())
         );
         assert_eq!(
             format_kept_args("send", log_dir, None),
-            "send \"/logs/send.log\" 2592000"
+            format!("send \"{}\" 2592000", send_log.display())
         );
         assert_eq!(
             format_kept_args("show", log_dir, Some("AOC2790")),
-            "show \"/logs/show.log\" 2592000 \"AOC2790\""
+            format!("show \"{}\" 2592000 \"AOC2790\"", show_log.display())
         );
         assert_eq!(parse_test_load("test"), None);
         assert_eq!(parse_test_load("test load 250"), Some("250"));
         assert_eq!(
-            format_test_eye_args(Path::new("/logs/eye.log"), None),
-            "\"/logs/eye.log\""
+            format_test_eye_args(&eye_log, None),
+            format!("\"{}\"", eye_log.display())
         );
         assert_eq!(
-            format_test_eye_args(Path::new("/logs/eye.log"), Some("250")),
-            "\"/logs/eye.log\" 250 load"
+            format_test_eye_args(&eye_log, Some("250")),
+            format!("\"{}\" 250 load", eye_log.display())
         );
         assert_eq!(
             format_restore_summary(&[
