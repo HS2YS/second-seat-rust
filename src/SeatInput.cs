@@ -27,6 +27,8 @@ class Layout
                 field.Usages.Add(range.First + offset);
             }
         }
+        // Some mice declare buttons 1..3 but send five. Windows counts on past the end of the range.
+        if (field.Usages.Count > 0 && field.Usages.Last() == field.Last) while (field.Usages.Count < field.Count) field.Usages.Add(field.Usages.Last() + 1);
     }
 
     public Layout(byte[] d)

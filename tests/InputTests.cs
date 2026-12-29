@@ -57,6 +57,11 @@ static class InputTests
         Check(six, pressed, new byte[] { 2, 0, 0x1a, 4, 0, 0, 0, 0 }, 0x700e1, 0x7001a, 0x70004);
         Check(six, pressed, new byte[8]);
 
+        // The mouse interface of a HyperX Alloy Core RGB (03F0:0391): three buttons declared, five sent.
+        var side = new Layout(new byte[] { 5, 9, 0x19, 1, 0x29, 3, 0x15, 0, 0x25, 1, 0x95, 5, 0x75, 1, 0x81, 2 });
+        Check(side, pressed, new byte[] { 0x1c }, 0x90003, 0x90004, 0x90005);
+        Check(side, pressed, new byte[] { 0 });
+
         // Mouse button usages must not carry over to the next input (relative X and Y).
         var mouse = new Layout(new byte[] {
             5, 9, 0x19, 1, 0x29, 8, 0x75, 1, 0x95, 8, 0x81, 2,

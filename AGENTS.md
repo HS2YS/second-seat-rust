@@ -157,5 +157,6 @@ Stuck, or fixed something others will hit too? Open an issue or a pull request a
 | `SeatDoor.cs`, `SeatTray.cs`, `SeatPause.cs` | The pipe between the service and the tray, the tray icon, the `hold` file |
 | `SeatSetup.cs` | The setup: the window, `/quiet`, `/remove` |
 | `seateye.cpp` | Test helper: records what arrives inside the seat |
+| `tests\input.cmd` | Checks how HID reports become keys and buttons. Needs neither the service nor a keyboard |
 
 Whatever the program changes in Windows goes into `changed.json` **before** it is changed. That is what makes it safe to crash. Keep it that way.
