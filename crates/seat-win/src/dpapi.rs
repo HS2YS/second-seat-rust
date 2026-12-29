@@ -9,11 +9,12 @@ use crate::{IntoWinResult, WinError};
 
 /// Encrypts `plaintext` with machine-scoped DPAPI (`CRYPTPROTECT_LOCAL_MACHINE`).
 pub fn protect_machine(plaintext: &[u8]) -> Result<Vec<u8>, WinError> {
+    let mut dummy = 0u8;
     let in_blob = CRYPT_INTEGER_BLOB {
         cbData: u32::try_from(plaintext.len())
             .map_err(|_| WinError::msg("DPAPI plaintext exceeds u32 length"))?,
         pbData: if plaintext.is_empty() {
-            std::ptr::null_mut()
+            &raw mut dummy
         } else {
             plaintext.as_ptr().cast_mut()
         },
@@ -49,11 +50,12 @@ pub fn protect_machine(plaintext: &[u8]) -> Result<Vec<u8>, WinError> {
 
 /// Decrypts `ciphertext` encrypted with machine-scoped DPAPI.
 pub fn unprotect_machine(ciphertext: &[u8]) -> Result<Vec<u8>, WinError> {
+    let mut dummy = 0u8;
     let in_blob = CRYPT_INTEGER_BLOB {
         cbData: u32::try_from(ciphertext.len())
             .map_err(|_| WinError::msg("DPAPI ciphertext exceeds u32 length"))?,
         pbData: if ciphertext.is_empty() {
-            std::ptr::null_mut()
+            &raw mut dummy
         } else {
             ciphertext.as_ptr().cast_mut()
         },
