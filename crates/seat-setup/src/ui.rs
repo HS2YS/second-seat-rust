@@ -127,9 +127,9 @@ mod win_ui {
         PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW, SetForegroundWindow, SetTimer,
         SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW,
         TranslateMessage, BN_CLICKED, BS_PUSHBUTTON, CBN_DROPDOWN, CBN_EDITCHANGE, CBN_SELCHANGE,
-        CBN_SELENDOK, CBS_AUTOHSCROLL, CBS_DROPDOWN, CBS_DROPDOWNLIST, CBS_HASSTRINGS, CB_ADDSTRING,
-        CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, ES_AUTOHSCROLL, ES_PASSWORD, GWLP_USERDATA,
-        HICON, HMENU, IDC_ARROW, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTSIZE, MSG,
+        CBN_SELENDOK, CBS_AUTOHSCROLL, CBS_DROPDOWN, CBS_DROPDOWNLIST, CBS_HASSTRINGS,
+        CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, ES_AUTOHSCROLL, ES_PASSWORD,
+        GWLP_USERDATA, HICON, HMENU, IDC_ARROW, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTSIZE, MSG,
         NONCLIENTMETRICSW, SM_CXSCREEN, SM_CYSCREEN, SPI_GETNONCLIENTMETRICS, SWP_NOACTIVATE,
         SWP_NOMOVE, SWP_NOZORDER, SW_SHOW, SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
         WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CREATE,
@@ -393,12 +393,7 @@ mod win_ui {
         let cap = wide.len().saturating_sub(1);
         // SAFETY: `wide` is NUL-terminated UTF-16 and `rect` receives calculated height.
         unsafe {
-            let _ = DrawTextW(
-                hdc,
-                &mut wide[..cap],
-                &mut rect,
-                DT_CALCRECT | DT_WORDBREAK,
-            );
+            let _ = DrawTextW(hdc, &mut wide[..cap], &mut rect, DT_CALCRECT | DT_WORDBREAK);
             let _ = SelectObject(hdc, prev);
             let _ = ReleaseDC(hwnd, hdc);
         }
@@ -902,7 +897,7 @@ mod win_ui {
                     WINDOW_EX_STYLE::default(),
                     w!("STATIC"),
                     PCWSTR(label_w.as_ptr()),
-                    WS_CHILD | WS_VISIBLE | WINDOW_STYLE(SS_CENTER | SS_CENTERIMAGE),
+                    WS_CHILD | WS_VISIBLE | WINDOW_STYLE(SS_CENTER.0 | SS_CENTERIMAGE.0),
                     0,
                     0,
                     w,
@@ -1128,9 +1123,10 @@ mod win_ui {
                     if let Some(st) = cell.borrow_mut().as_mut() {
                         st.hwnd = hwnd;
                         let hinst = st.hinst;
-                        let ss = WINDOW_STYLE(SS_LEFT | SS_NOPREFIX);
-                        let ss_dev =
-                            WINDOW_STYLE(SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOPREFIX);
+                        let ss = WINDOW_STYLE(SS_LEFT.0 | SS_NOPREFIX.0);
+                        let ss_dev = WINDOW_STYLE(
+                            SS_LEFT.0 | SS_CENTERIMAGE.0 | SS_ENDELLIPSIS.0 | SS_NOPREFIX.0,
+                        );
                         let cb_list = WS_TABSTOP
                             | WS_VSCROLL
                             | WINDOW_STYLE((CBS_DROPDOWNLIST | CBS_HASSTRINGS) as u32);
