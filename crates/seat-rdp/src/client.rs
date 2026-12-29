@@ -793,8 +793,7 @@ fn computer_name() -> String {
     let mut buf = [0u16; 256];
     let mut len = buf.len() as u32;
     // SAFETY: `buf` has capacity `len` wide characters.
-    let ok =
-        unsafe { GetComputerNameExW(ComputerNameNetBIOS, Some(PWSTR(buf.as_mut_ptr())), &mut len) };
+    let ok = unsafe { GetComputerNameExW(ComputerNameNetBIOS, PWSTR(buf.as_mut_ptr()), &mut len) };
     if ok.is_ok() {
         from_wide(&buf[..len as usize])
     } else {
