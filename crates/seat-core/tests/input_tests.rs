@@ -8,7 +8,7 @@ use seat_core::edid::{edid_name, edid_size, parse_edid, EdidInfo};
 use seat_core::hid::{Lamps, Layout};
 use seat_core::keymap::{
     apply_actions, diff_report, is_modifier_usage, key_code, mouse_button_flag, scan_of, turn,
-    DOWN, EXTENDED, InputAction, InputSink, MOUSE_MOVE, USAGE_PAN, USAGE_WHEEL, USAGE_X, USAGE_Y,
+    InputAction, InputSink, DOWN, EXTENDED, MOUSE_MOVE, USAGE_PAN, USAGE_WHEEL, USAGE_X, USAGE_Y,
     WHEEL_HORIZONTAL, WHEEL_VERTICAL,
 };
 use seat_core::protocol::{Board, DoorCommand, Phase};
@@ -22,8 +22,7 @@ fn check(layout: &Layout, pressed: &mut HashSet<u32>, report: &[u8], expected: &
     );
     let expected_set: HashSet<u32> = expected.iter().copied().collect();
     assert_eq!(
-        *pressed,
-        expected_set,
+        *pressed, expected_set,
         "report {report:02x?}: got {pressed:x?}, expected {expected_set:x?}"
     );
 }
@@ -117,10 +116,7 @@ fn alloy_fps_6kro_and_nkro() {
     // Unknown report ID returns false without mutating pressed/axes.
     let mut axes = HashMap::new();
     assert!(!layout.decode(&[0x02, 0xff], &mut pressed, &mut axes));
-    assert_eq!(
-        pressed,
-        HashSet::from([0x700e0, 0x70004, 0x70016, 0x7002b])
-    );
+    assert_eq!(pressed, HashSet::from([0x700e0, 0x70004, 0x70016, 0x7002b]));
     assert!(axes.is_empty());
 }
 
@@ -138,8 +134,8 @@ fn other_layouts_mixed_six_side_mouse() {
 
     // A conventional modifier bitmap, reserved byte and six-key array.
     let six = Layout::parse(&[
-        5, 7, 0x19, 0xe0, 0x29, 0xe7, 0x75, 1, 0x95, 8, 0x81, 2, 0x75, 8, 0x95, 1, 0x81, 1, 0x19, 0,
-        0x29, 0x67, 0x95, 6, 0x81, 0,
+        5, 7, 0x19, 0xe0, 0x29, 0xe7, 0x75, 1, 0x95, 8, 0x81, 2, 0x75, 8, 0x95, 1, 0x81, 1, 0x19,
+        0, 0x29, 0x67, 0x95, 6, 0x81, 0,
     ]);
     check(
         &six,
@@ -158,8 +154,8 @@ fn other_layouts_mixed_six_side_mouse() {
 
     // Mouse button usages must not carry over to the next input (relative X and Y).
     let mouse = Layout::parse(&[
-        5, 9, 0x19, 1, 0x29, 8, 0x75, 1, 0x95, 8, 0x81, 2, 5, 1, 9, 0x30, 9, 0x31, 0x15, 0x81, 0x75,
-        8, 0x95, 2, 0x81, 6,
+        5, 9, 0x19, 1, 0x29, 8, 0x75, 1, 0x95, 8, 0x81, 2, 5, 1, 9, 0x30, 9, 0x31, 0x15, 0x81,
+        0x75, 8, 0x95, 2, 0x81, 6,
     ]);
     let mut axes = HashMap::new();
     assert!(mouse.decode(&[5, 12, 0xfe], &mut pressed, &mut axes));
@@ -450,7 +446,10 @@ fn audio_queue_and_edid_smoke() {
     assert!(q.spare_frames() <= MOST);
 
     // Jump when exceeding JUMP_LIMIT.
-    q.put(&vec![0.5_f32; (need + q.spare_frames() + JUMP_LIMIT + 2 * MS) * WAYS]);
+    q.put(&vec![
+        0.5_f32;
+        (need + q.spare_frames() + JUMP_LIMIT + 2 * MS) * WAYS
+    ]);
     q.take(&mut out, need);
     assert_eq!(q.jumps(), 1);
 

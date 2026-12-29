@@ -171,7 +171,7 @@ impl Layout {
         } else {
             0
         };
-        let skip = if self.has_ids { 8 } else { 0 };
+        let skip: usize = if self.has_ids { 8 } else { 0 };
         let mine: Vec<&Field> = self.fields.iter().filter(|f| f.id == id).collect();
         if mine.is_empty() {
             return false;
