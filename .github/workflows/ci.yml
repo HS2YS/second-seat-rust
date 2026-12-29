@@ -67,6 +67,18 @@ jobs:
           "$env:GITHUB_WORKSPACE\freerdp\ssl\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           "FREERDP_DIST=$env:GITHUB_WORKSPACE\freerdp\dist" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
+      - name: Configure libclang for bindgen
+        shell: pwsh
+        run: |
+          $libclang = "C:\Program Files\LLVM\bin\libclang.dll"
+          if (-not (Test-Path $libclang)) {
+            choco install llvm -y --no-progress
+          }
+          if (-not (Test-Path $libclang)) {
+            throw "libclang.dll not found at $libclang"
+          }
+          "LIBCLANG_PATH=$(Split-Path $libclang -Parent)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Lint workspace with clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
