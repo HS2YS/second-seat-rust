@@ -356,30 +356,22 @@ where
     Ok(false)
 }
 
-fn set_device_interface_guids(set: HDEVINFO, node: &SP_DEVINFO_DATA) -> Result<(), UsbError> {
+fn open_or_create_dev_reg_key(set: HDEVINFO, node: &SP_DEVINFO_DATA) -> Result<HKEY, UsbError> {
     let scope = DICS_FLAG_GLOBAL.0;
     // SAFETY: opens the device hardware registry key (`DIREG_DEV`).
-    let key_raw = match unsafe {
-        SetupDiOpenDevRegKey(set, node, scope, 0, DIREG_DEV, KEY_READ_WRITE)
-    } {
-        Ok(k) if !k.is_invalid() => k,
+    match unsafe { SetupDiOpenDevRegKey(set, node, scope, 0, DIREG_DEV, KEY_READ_WRITE) } {
+        Ok(k) if !k.is_invalid() => Ok(k),
         _ => {
+            let section = PCWSTR::null();
             // SAFETY: falls back to creating the device hardware registry key.
-            unsafe {
-                SetupDiCreateDevRegKeyW(
-                    set,
-                    node,
-                    scope,
-                    0,
-                    DIREG_DEV,
-                    std::ptr::null(),
-                    PCWSTR::null(),
-                )
-            }
-            .map_err(|e| UsbError::api("SetupDiCreateDevRegKeyW", e))?
+            unsafe { SetupDiCreateDevRegKeyW(set, node, scope, 0, DIREG_DEV, None, section) }
+                .map_err(|e| UsbError::api("SetupDiCreateDevRegKeyW", e))
         }
-    };
-    let key = RegKeyGuard(key_raw);
+    }
+}
+
+fn set_device_interface_guids(set: HDEVINFO, node: &SP_DEVINFO_DATA) -> Result<(), UsbError> {
+    let key = RegKeyGuard(open_or_create_dev_reg_key(set, node)?);
 
     let name_w = to_wide("DeviceInterfaceGUIDs");
     let guid_str = format_braced_guid(&DOOR_GUID);
