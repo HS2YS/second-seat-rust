@@ -35,7 +35,7 @@ impl OwnedHandle {
 
 impl Drop for OwnedHandle {
     fn drop(&mut self) {
-        if !self.0.is_invalid() && self.0 != INVALID_HANDLE_VALUE && !self.0.0.is_null() {
+        if !self.0.is_invalid() && self.0 != INVALID_HANDLE_VALUE && !self.0 .0.is_null() {
             // SAFETY: `self.0` is a valid owned handle.
             unsafe {
                 let _ = CloseHandle(self.0);
@@ -81,7 +81,7 @@ impl Drop for LocalAllocGuard {
         if !self.0.is_null() {
             // SAFETY: `self.0` was allocated by `LocalAlloc`.
             unsafe {
-                let _ = LocalFree(Some(HLOCAL(self.0)));
+                let _ = LocalFree(HLOCAL(self.0));
             }
         }
     }
@@ -122,7 +122,7 @@ impl Drop for SidGuard {
         if !self.0 .0.is_null() {
             // SAFETY: `self.0.0` was allocated via `LocalAlloc`.
             unsafe {
-                let _ = LocalFree(Some(HLOCAL(self.0 .0)));
+                let _ = LocalFree(HLOCAL(self.0 .0));
             }
         }
     }
@@ -163,7 +163,7 @@ impl Drop for SecDescGuard {
         if !self.0 .0.is_null() {
             // SAFETY: `self.0.0` was allocated via `LocalAlloc`.
             unsafe {
-                let _ = LocalFree(Some(HLOCAL(self.0 .0)));
+                let _ = LocalFree(HLOCAL(self.0 .0));
             }
         }
     }

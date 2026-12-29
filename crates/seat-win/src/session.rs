@@ -7,11 +7,11 @@ use windows::Win32::Foundation::{
 use windows::Win32::NetworkManagement::NetManagement::{
     NERR_Success, NetLocalGroupAddMembers, LOCALGROUP_MEMBERS_INFO_0,
 };
+use windows::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSidToSidW};
 use windows::Win32::Security::{
     CreateWellKnownSid, GetTokenInformation, LookupAccountSidW, TokenUser,
     WinBuiltinRemoteDesktopUsersSid, PSID, SID_NAME_USE, TOKEN_QUERY, TOKEN_USER,
 };
-use windows::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSidToSidW};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
@@ -216,7 +216,7 @@ pub fn allow_unlock(sid_str: &str) -> Result<(), WinError> {
         CreateWellKnownSid(
             WinBuiltinRemoteDesktopUsersSid,
             None,
-            Some(group_psid),
+            group_psid,
             &mut group_sid_size,
         )
     }
@@ -231,9 +231,9 @@ pub fn allow_unlock(sid_str: &str) -> Result<(), WinError> {
         LookupAccountSidW(
             PCWSTR::null(),
             group_psid,
-            None,
+            PWSTR::null(),
             &mut cch_name,
-            None,
+            PWSTR::null(),
             &mut cch_domain,
             &mut sid_use,
         )
@@ -249,9 +249,9 @@ pub fn allow_unlock(sid_str: &str) -> Result<(), WinError> {
         LookupAccountSidW(
             PCWSTR::null(),
             group_psid,
-            Some(PWSTR(name_buf.as_mut_ptr())),
+            PWSTR(name_buf.as_mut_ptr()),
             &mut cch_name,
-            Some(PWSTR(domain_buf.as_mut_ptr())),
+            PWSTR(domain_buf.as_mut_ptr()),
             &mut cch_domain,
             &mut sid_use,
         )
@@ -352,7 +352,7 @@ pub fn start_in_session(session: u32, exe: &Path, args: &str) -> Result<ChildPro
 
     let mut raw_env = std::ptr::null_mut();
     // SAFETY: `raw_env` receives an environment block freed via `EnvBlockGuard`.
-    unsafe { CreateEnvironmentBlock(&mut raw_env, Some(token.as_raw()), false) }
+    unsafe { CreateEnvironmentBlock(&mut raw_env, token.as_raw(), false) }
         .into_win_result()
         .map_err(|e| WinError::api("CreateEnvironmentBlock", e))?;
     // SAFETY: `raw_env` was created by `CreateEnvironmentBlock`.
@@ -380,15 +380,17 @@ pub fn start_in_session(session: u32, exe: &Path, args: &str) -> Result<ChildPro
     // SAFETY: all wide strings, token, environment block, and `STARTUPINFOW` are valid for call.
     unsafe {
         CreateProcessAsUserW(
-            Some(token.as_raw()),
+            token.as_raw(),
             PCWSTR(exe_w.as_ptr()),
-            Some(PWSTR(cmd_w.as_mut_ptr())),
+            PWSTR(cmd_w.as_mut_ptr()),
             None,
             None,
             false,
             CREATE_UNICODE_ENVIRONMENT,
             Some(env.as_raw()),
-            cwd_w.as_ref().map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())),
+            cwd_w
+                .as_ref()
+                .map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())),
             &si,
             &mut pi,
         )

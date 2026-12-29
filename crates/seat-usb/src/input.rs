@@ -312,12 +312,7 @@ fn run_loop(ctx: &Arc<InputContext>) {
     }
 }
 
-fn apply_report(
-    ctx: &InputContext,
-    layout: &Layout,
-    pressed: &mut HashSet<u32>,
-    report: &[u8],
-) {
+fn apply_report(ctx: &InputContext, layout: &Layout, pressed: &mut HashSet<u32>, report: &[u8]) {
     let mut now = pressed.clone();
     let mut axes = HashMap::new();
     if !layout.decode(report, &mut now, &mut axes) {

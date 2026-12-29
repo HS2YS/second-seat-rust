@@ -6,9 +6,9 @@ use std::time::{Duration, Instant};
 use windows::core::GUID;
 use windows::Win32::Foundation::{ERROR_SUCCESS, HANDLE};
 use windows::Win32::System::Power::{
-    PowerSettingRegisterNotification, PowerSettingUnregisterNotification,
-    SetThreadExecutionState, DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, ES_DISPLAY_REQUIRED,
-    ES_SYSTEM_REQUIRED, HPOWERNOTIFY, POWERBROADCAST_SETTING,
+    PowerSettingRegisterNotification, PowerSettingUnregisterNotification, SetThreadExecutionState,
+    DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, HPOWERNOTIFY,
+    POWERBROADCAST_SETTING,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT,
@@ -91,7 +91,10 @@ impl Presence {
             )
         };
         if err != ERROR_SUCCESS || handle.is_null() {
-            return Err(UsbError::from_code("PowerSettingRegisterNotification", err.0));
+            return Err(UsbError::from_code(
+                "PowerSettingRegisterNotification",
+                err.0,
+            ));
         }
 
         Ok(Self {
@@ -184,8 +187,16 @@ mod tests {
     fn throttle_respects_dark_and_lit_intervals() {
         let t0 = Instant::now();
         assert!(should_poke(None, t0, false));
-        assert!(!should_poke(Some(t0), t0 + Duration::from_millis(999), true));
-        assert!(should_poke(Some(t0), t0 + Duration::from_millis(1000), true));
+        assert!(!should_poke(
+            Some(t0),
+            t0 + Duration::from_millis(999),
+            true
+        ));
+        assert!(should_poke(
+            Some(t0),
+            t0 + Duration::from_millis(1000),
+            true
+        ));
         assert!(!should_poke(
             Some(t0),
             t0 + Duration::from_millis(19_999),

@@ -84,8 +84,8 @@ impl WinUsbDevice {
         }
         .map_err(|e| UsbError::api("open", e))?;
         // SAFETY: `raw_file` is an owned file handle returned by `CreateFileW`.
-        let file = unsafe { OwnedHandle::from_raw(raw_file) }
-            .ok_or_else(|| UsbError::last("open"))?;
+        let file =
+            unsafe { OwnedHandle::from_raw(raw_file) }.ok_or_else(|| UsbError::last("open"))?;
 
         let mut first = WINUSB_INTERFACE_HANDLE::default();
         // SAFETY: `file` is opened with `FILE_FLAG_OVERLAPPED`; `first` receives the primary
@@ -99,10 +99,9 @@ impl WinUsbDevice {
         let mut current_idx = 0usize;
         for assoc_idx in 0u8..=u8::MAX {
             let mut about = USB_INTERFACE_DESCRIPTOR::default();
-            // SAFETY: `handles[current_idx]` is a valid WinUSB interface handle.
-            if unsafe { WinUsb_QueryInterfaceSettings(handles[current_idx], 0, &mut about) }
-                .is_ok()
-            {
+            let handle = handles[current_idx];
+            // SAFETY: `handle` is a valid WinUSB interface handle.
+            if unsafe { WinUsb_QueryInterfaceSettings(handle, 0, &mut about) }.is_ok() {
                 interfaces.insert(about.bInterfaceNumber, current_idx);
             }
 
@@ -171,22 +170,10 @@ impl WinUsbDevice {
                     let attr = config[i + 3];
                     if (ep & 0x80) != 0 && (attr & 3) == 3 {
                         let idx = face_idx.unwrap_or(0);
-                        let _ = self.control_transfer_out(
-                            idx,
-                            0x21,
-                            0x0a,
-                            0,
-                            u16::from(number),
-                            &[],
-                        );
-                        let _ = self.control_transfer_out(
-                            idx,
-                            0x21,
-                            0x0b,
-                            1,
-                            u16::from(number),
-                            &[],
-                        );
+                        let _ =
+                            self.control_transfer_out(idx, 0x21, 0x0a, 0, u16::from(number), &[]);
+                        let _ =
+                            self.control_transfer_out(idx, 0x21, 0x0b, 1, u16::from(number), &[]);
                         if let Some(desc) = self.control_transfer_in(
                             idx,
                             0x81,

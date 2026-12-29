@@ -32,7 +32,7 @@ pub fn read_dword(hkey_root: HKEY, subkey: &str, name: &str) -> Result<Option<u3
         RegOpenKeyExW(
             hkey_root,
             PCWSTR(subkey_w.as_ptr()),
-            None,
+            0,
             KEY_QUERY_VALUE,
             &mut key,
         )
@@ -89,7 +89,7 @@ pub fn write_dword(hkey_root: HKEY, subkey: &str, name: &str, value: u32) -> Res
         RegCreateKeyExW(
             hkey_root,
             PCWSTR(subkey_w.as_ptr()),
-            None,
+            0,
             PCWSTR::null(),
             REG_OPTION_NON_VOLATILE,
             KEY_SET_VALUE,
@@ -128,7 +128,7 @@ pub fn delete_value(hkey_root: HKEY, subkey: &str, name: &str) -> Result<(), Win
         RegOpenKeyExW(
             hkey_root,
             PCWSTR(subkey_w.as_ptr()),
-            None,
+            0,
             KEY_SET_VALUE,
             &mut key,
         )
@@ -165,7 +165,7 @@ pub fn read_string(hkey_root: HKEY, subkey: &str, name: &str) -> Result<Option<S
         RegOpenKeyExW(
             hkey_root,
             PCWSTR(subkey_w.as_ptr()),
-            None,
+            0,
             KEY_QUERY_VALUE,
             &mut key,
         )
@@ -254,7 +254,7 @@ pub fn write_string(
         RegCreateKeyExW(
             hkey_root,
             PCWSTR(subkey_w.as_ptr()),
-            None,
+            0,
             PCWSTR::null(),
             REG_OPTION_NON_VOLATILE,
             KEY_SET_VALUE,

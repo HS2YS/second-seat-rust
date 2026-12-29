@@ -7,10 +7,10 @@ use windows::Win32::Foundation::{
     ERROR_PIPE_CONNECTED, FALSE, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_FAILED, WAIT_OBJECT_0,
     WAIT_TIMEOUT,
 };
-use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
+use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_FLAGS_AND_ATTRIBUTES, FILE_FLAG_FIRST_PIPE_INSTANCE,
     FILE_FLAG_OVERLAPPED, FILE_SHARE_MODE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, SECURITY_ANONYMOUS,
@@ -291,14 +291,8 @@ pub fn read_line(pipe: &OwnedHandle) -> Result<Option<String>, WinError> {
         };
 
         // SAFETY: `pipe` is opened overlapped; `overlapped` outlives the pending `ReadFile`.
-        let res = unsafe {
-            ReadFile(
-                pipe.as_raw(),
-                Some(&mut byte),
-                None,
-                Some(&mut overlapped),
-            )
-        };
+        let res =
+            unsafe { ReadFile(pipe.as_raw(), Some(&mut byte), None, Some(&mut overlapped)) };
         match res {
             Ok(()) => {}
             Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {}
@@ -396,7 +390,10 @@ mod tests {
         });
 
         assert!(wait_for_connection(&server, 5000, None).expect("wait_for_connection"));
-        assert_eq!(session_of(&server).expect("session_of"), current_session_id());
+        assert_eq!(
+            session_of(&server).expect("session_of"),
+            current_session_id()
+        );
         assert_eq!(process_of(&server).expect("process_of"), std::process::id());
 
         write_line(&server, "Closed|").expect("server write_line");

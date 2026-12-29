@@ -14,13 +14,13 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
     SetupDiOpenDevRegKey, SetupDiSetDeviceInstallParamsW, SetupDiSetDeviceRegistryPropertyW,
     DICS_FLAG_GLOBAL, DIGCF_ALLCLASSES, DIGCF_DEVICEINTERFACE, DIGCF_PRESENT,
     DIINSTALLDEVICE_FLAGS, DIREG_DEV, DI_ENUMSINGLEINF, DI_FLAGSEX_ALLOWEXCLUDEDDRVS, HDEVINFO,
-    SPDIT_COMPATDRIVER, SPDRP_CLASSGUID, SP_DEVICE_INTERFACE_DATA,
+    HINF, SPDIT_COMPATDRIVER, SPDRP_CLASSGUID, SP_DEVICE_INTERFACE_DATA,
     SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA, SP_DEVINSTALL_PARAMS_W,
     SP_DRVINFO_DATA_V2_W, SP_DRVINFO_DETAIL_DATA_W,
 };
 use windows::Win32::Foundation::{
     BOOL, ERROR_INSUFFICIENT_BUFFER, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, FALSE, GENERIC_READ,
-    GENERIC_WRITE,
+    GENERIC_WRITE, HWND,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
@@ -57,7 +57,9 @@ impl DevInfoSet {
         flags: windows::Win32::Devices::DeviceAndDriverInstallation::SETUP_DI_GET_CLASS_DEVS_FLAGS,
     ) -> Result<Self, UsbError> {
         let enum_w = enumerator.map(to_wide);
-        let enum_ptr = enum_w.as_ref().map_or(PCWSTR::null(), |w| PCWSTR(w.as_ptr()));
+        let enum_ptr = enum_w
+            .as_ref()
+            .map_or(PCWSTR::null(), |w| PCWSTR(w.as_ptr()));
         // SAFETY: `class_guid` and `enum_ptr` remain valid for the duration of the call;
         // the returned `HDEVINFO` is freed in `Drop`.
         let raw = unsafe {
@@ -149,8 +151,7 @@ fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
     if n.len() > h.len() {
         return false;
     }
-    h.windows(n.len())
-        .any(|win| win.eq_ignore_ascii_case(n))
+    h.windows(n.len()).any(|win| win.eq_ignore_ascii_case(n))
 }
 
 fn device_instance_id(set: HDEVINFO, node: &SP_DEVINFO_DATA) -> Option<String> {
@@ -218,7 +219,7 @@ pub fn service_name(instance: &str) -> String {
         .unwrap_or_default()
 }
 
-fn set_class(set: HDEVINFO, node: &SP_DEVINFO_DATA, cls: &GUID) -> Result<(), UsbError> {
+fn set_class(set: HDEVINFO, node: &mut SP_DEVINFO_DATA, cls: &GUID) -> Result<(), UsbError> {
     let g = format_braced_guid(cls);
     let wide = to_wide(&g);
     let bytes: Vec<u8> = wide.iter().flat_map(|w| w.to_le_bytes()).collect();
@@ -357,25 +358,25 @@ where
 
 fn set_device_interface_guids(set: HDEVINFO, node: &SP_DEVINFO_DATA) -> Result<(), UsbError> {
     // SAFETY: opens the device hardware registry key (`DIREG_DEV`).
-    let key_raw = match unsafe {
+    let opened = unsafe {
         SetupDiOpenDevRegKey(set, node, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_READ_WRITE)
-    } {
-        Ok(k) => k,
-        Err(_) => {
-            // SAFETY: falls back to creating the device hardware registry key.
-            unsafe {
-                SetupDiCreateDevRegKeyW(
-                    set,
-                    node,
-                    DICS_FLAG_GLOBAL,
-                    0,
-                    DIREG_DEV,
-                    None,
-                    PCWSTR::null(),
-                )
-            }
-            .map_err(|e| UsbError::api("SetupDiCreateDevRegKeyW", e))?
+    };
+    let key_raw = if !opened.is_invalid() {
+        opened
+    } else {
+        // SAFETY: falls back to creating the device hardware registry key.
+        unsafe {
+            SetupDiCreateDevRegKeyW(
+                set,
+                node,
+                DICS_FLAG_GLOBAL,
+                0,
+                DIREG_DEV,
+                HINF::default(),
+                PCWSTR::null(),
+            )
         }
+        .map_err(|e| UsbError::api("SetupDiCreateDevRegKeyW", e))?
     };
     let key = RegKeyGuard(key_raw);
 
@@ -411,7 +412,7 @@ fn install_winusb(set: HDEVINFO, node: &mut SP_DEVINFO_DATA) -> Result<(), UsbEr
     // SAFETY: `set`, `node`, and `driver` are valid; `reboot` is a valid out-pointer.
     unsafe {
         DiInstallDevice(
-            None,
+            HWND::default(),
             set,
             node,
             Some(&raw const driver),
@@ -451,10 +452,10 @@ pub fn take(vid_pid: &str) -> Result<(), UsbError> {
         }
         let (mut node, name) = found.remove(0);
         let was = node.ClassGuid;
-        set_class(set.as_raw(), &node, &USB_CLASS_GUID)?;
+        set_class(set.as_raw(), &mut node, &USB_CLASS_GUID)?;
 
         if let Err(err) = install_winusb(set.as_raw(), &mut node) {
-            let _ = set_class(set.as_raw(), &node, &was);
+            let _ = set_class(set.as_raw(), &mut node, &was);
             return Err(err);
         }
 
@@ -514,7 +515,11 @@ pub fn give(vid_pid: &str) -> Result<(), UsbError> {
 /// Resolves the WinUSB device interface path (`DOOR_GUID`) for `vid_pid`.
 pub fn device_interface_path(vid_pid: &str) -> Result<Option<String>, UsbError> {
     let needle = prefix(vid_pid)?;
-    let set = DevInfoSet::open(Some(&DOOR_GUID), None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE)?;
+    let set = DevInfoSet::open(
+        Some(&DOOR_GUID),
+        None,
+        DIGCF_PRESENT | DIGCF_DEVICEINTERFACE,
+    )?;
 
     // 2048 bytes, 8-byte aligned for `SP_DEVICE_INTERFACE_DETAIL_DATA_W`.
     let mut detail_buf = vec![0u64; 256];
@@ -568,8 +573,8 @@ pub fn device_interface_path(vid_pid: &str) -> Result<Option<String>, UsbError> 
 
 /// Opens an overlapped handle to the WinUSB device interface for `vid_pid`.
 pub fn open_device(vid_pid: &str) -> Result<OwnedHandle, UsbError> {
-    let path = device_interface_path(vid_pid)?
-        .ok_or_else(|| UsbError::msg("device is not here"))?;
+    let path =
+        device_interface_path(vid_pid)?.ok_or_else(|| UsbError::msg("device is not here"))?;
     let path_w = to_wide(&path);
     // SAFETY: `path_w` is NUL-terminated.
     let raw = unsafe {

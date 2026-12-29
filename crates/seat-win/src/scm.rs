@@ -210,17 +210,21 @@ impl ServiceStop {
 }
 
 struct CtrlState {
-    status_handle: Mutex<Option<SERVICE_STATUS_HANDLE>>,
+    status_handle: Mutex<Option<usize>>,
     stop: ServiceStop,
     checkpoint: AtomicU32,
 }
 
 impl CtrlState {
     fn set_status(&self, state: SERVICE_STATUS_CURRENT_STATE, wait_hint: u32, check_point: u32) {
-        let handle = *self.status_handle.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(handle) = handle else {
+        let raw = {
+            let guard = self.status_handle.lock().unwrap_or_else(|e| e.into_inner());
+            *guard
+        };
+        let Some(raw) = raw else {
             return;
         };
+        let handle = SERVICE_STATUS_HANDLE(raw as *mut c_void);
         let status = SERVICE_STATUS {
             dwServiceType: SERVICE_WIN32_OWN_PROCESS,
             dwCurrentState: state,
@@ -304,7 +308,10 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut PWSTR) {
         return;
     };
 
-    *state.status_handle.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
+    *state
+        .status_handle
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(handle.0 as usize);
     state.set_status(SERVICE_RUNNING, 0, 0);
 
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();

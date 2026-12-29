@@ -2,16 +2,16 @@ use std::path::Path;
 
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::ERROR_SUCCESS;
+use windows::Win32::Security::Authorization::{
+    ConvertStringSidToSidW, GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW,
+    ACCESS_MODE, EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SET_ACCESS, SE_FILE_OBJECT,
+    TRUSTEE_IS_SID, TRUSTEE_IS_USER, TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_TYPE, TRUSTEE_W,
+};
 use windows::Win32::Security::{
     CreateWellKnownSid, WinBuiltinAdministratorsSid, WinBuiltinUsersSid, WinLocalSystemSid,
     WinNetworkServiceSid, ACE_FLAGS, ACL, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION,
     OBJECT_INHERIT_ACE, OBJECT_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
     PSECURITY_DESCRIPTOR, PSID, WELL_KNOWN_SID_TYPE,
-};
-use windows::Win32::Security::Authorization::{
-    ConvertStringSidToSidW, GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW,
-    ACCESS_MODE, EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SET_ACCESS, SE_FILE_OBJECT,
-    TRUSTEE_IS_SID, TRUSTEE_IS_USER, TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_TYPE, TRUSTEE_W,
 };
 use windows::Win32::Storage::FileSystem::{
     DELETE, FILE_ALL_ACCESS, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
@@ -33,13 +33,8 @@ impl SidBuf {
         let mut size = std::mem::size_of::<Self>() as u32;
         // SAFETY: `buf` is 128-byte aligned storage exceeding `SECURITY_MAX_SID_SIZE`.
         unsafe {
-            CreateWellKnownSid(
-                kind,
-                None,
-                Some(PSID(buf.0.as_mut_ptr().cast())),
-                &mut size,
-            )
-            .map_err(|e| WinError::api("CreateWellKnownSid", e))?;
+            CreateWellKnownSid(kind, None, PSID(buf.0.as_mut_ptr().cast()), &mut size)
+                .map_err(|e| WinError::api("CreateWellKnownSid", e))?;
         }
         Ok(buf)
     }
