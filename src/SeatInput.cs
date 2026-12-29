@@ -12,9 +12,26 @@ class Layout
 {
     public readonly List<Field> Fields = new List<Field>(); public bool HasIds;
 
+    struct UsageRange { public uint First, Last; }
+
+    // A single variable Input can combine ranges, e.g. E0..E7 then 00..67 on the Alloy FPS.
+    // Expand only the controls consumed by this Input, after its Report Count is known.
+    static void AddVariableUsages(Field field, List<UsageRange> ranges)
+    {
+        foreach (var range in ranges)
+        {
+            if (range.First > range.Last || (range.First >> 16) != (range.Last >> 16)) continue;
+            for (uint offset = 0; offset <= range.Last - range.First; offset++)
+            {
+                if (field.Usages.Count >= field.Count) return;
+                field.Usages.Add(range.First + offset);
+            }
+        }
+    }
+
     public Layout(byte[] d)
     {
-        uint page = 0, first = 0, last = 0; int size = 0, count = 0, id = 0, min = 0; var usages = new List<uint>(); var bits = new Dictionary<int, int>(); var saved = new Stack<int[]>();
+        uint page = 0, first = 0, last = 0; int size = 0, count = 0, id = 0, min = 0; var ranges = new List<UsageRange>(); var bits = new Dictionary<int, int>(); var saved = new Stack<int[]>();
         for (int i = 0; i < d.Length;)
         {
             int head = d[i], n = head & 3; if (n == 3) n = 4; if (head == 0xfe) { i += 3 + d[i + 1]; continue; }
@@ -29,14 +46,23 @@ class Layout
                 case 0x94: count = (int)v; break;
                 case 0xa4: saved.Push(new[] { (int)page, min, size, id, count }); break;
                 case 0xb4: { var s = saved.Pop(); page = (uint)s[0]; min = s[1]; size = s[2]; id = s[3]; count = s[4]; break; }
-                case 0x08: usages.Add(n == 4 ? v : page << 16 | v); break;
+                case 0x08:
+                    uint usage = n == 4 ? v : page << 16 | v;
+                    ranges.Add(new UsageRange { First = usage, Last = usage }); break;
                 case 0x18: first = n == 4 ? v : page << 16 | v; break;
-                case 0x28: last = n == 4 ? v : page << 16 | v; break;
+                case 0x28:
+                    last = n == 4 ? v : page << 16 | v;
+                    ranges.Add(new UsageRange { First = first, Last = last }); break;
                 case 0x80:
                     int at; bits.TryGetValue(id, out at);
-                    if ((v & 1) == 0) Fields.Add(new Field { Id = id, Bit = at, Size = size, Count = count, Min = min, Page = page, Array = (v & 2) == 0, Usages = usages, First = first, Last = last });
-                    bits[id] = at + size * count; usages = new List<uint>(); first = last = 0; break;
-                case 0x90: case 0xb0: case 0xa0: case 0xc0: usages = new List<uint>(); first = last = 0; break;
+                    if ((v & 1) == 0)
+                    {
+                        var field = new Field { Id = id, Bit = at, Size = size, Count = count, Min = min, Page = page, Array = (v & 2) == 0, First = first, Last = last };
+                        if (!field.Array) AddVariableUsages(field, ranges);
+                        Fields.Add(field);
+                    }
+                    bits[id] = at + size * count; ranges.Clear(); first = last = 0; break;
+                case 0x90: case 0xb0: case 0xa0: case 0xc0: ranges.Clear(); first = last = 0; break;
             }
         }
     }
