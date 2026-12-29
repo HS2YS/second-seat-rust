@@ -272,7 +272,7 @@ fn tell(pipe: &OwnedHandle, sound: &[f32], frames: u32) -> bool {
         return true;
     }
     let byte_len = frames as usize * BLOCK as usize;
-    if sound.len() * size_of::<f32>() < byte_len {
+    if std::mem::size_of_val(sound) < byte_len {
         return false;
     }
     // SAFETY: `sound` is a valid slice of `f32` with at least `byte_len` bytes.
@@ -283,8 +283,8 @@ fn tell(pipe: &OwnedHandle, sound: &[f32], frames: u32) -> bool {
 fn decode_pcm_f32(raw: &[u8], out: &mut Vec<f32>) {
     out.clear();
     out.reserve(raw.len() / 4);
-    for chunk in raw.chunks_exact(4) {
-        out.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+    for &bytes in raw.as_chunks::<4>().0 {
+        out.push(f32::from_le_bytes(bytes));
     }
 }
 
