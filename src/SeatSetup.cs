@@ -24,7 +24,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Second seat setup")]
 [assembly: AssemblyProduct("Second seat")]
-[assembly: AssemblyVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.1.1.0")]
 
 class Choice
 {
@@ -162,11 +162,18 @@ static class Setup
 
     static void Patiently(Action work) { for (int i = 0; ; i++) try { work(); return; } catch (Exception e) { if (i == 20 || !(e is IOException || e is UnauthorizedAccessException)) throw; Thread.Sleep(250); } }
 
+    // The service has just stopped and its process may be exiting right now. Unpack waits until its files are free.
+    static void End(Process p)
+    {
+        try { if (p.MainModule.FileName.StartsWith(Bin, StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(10000); } }
+        catch (Exception e) { if (!(e is InvalidOperationException || e is Win32Exception)) throw; }
+    }
+
     static void Quiet()
     {
         if (Files.Changed() != null) throw new Exception("The second seat is open. Close it from the tray icon and try again.");
         var service = Service(); if (service != null && service.Status != ServiceControllerStatus.Stopped) { service.Stop(); service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30)); }
-        foreach (var p in Process.GetProcessesByName("Seat").Concat(Process.GetProcessesByName("seatview"))) if (p.MainModule.FileName.StartsWith(Bin, StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(10000); }
+        foreach (var p in Process.GetProcessesByName("Seat").Concat(Process.GetProcessesByName("seatview"))) End(p);
     }
 
     // The installed Setup.exe carries nothing inside and only changes the settings or removes the program.
