@@ -260,7 +260,7 @@ fn show_session(
 
     let key: IDXGIKeyedMutex = shared.cast()?;
     // SAFETY: `dev` is a valid `ID3D11Device`.
-    let ctx = unsafe { dev.GetImmediateContext() };
+    let ctx = unsafe { dev.GetImmediateContext()? };
 
     let mut td = D3D11_TEXTURE2D_DESC::default();
     // SAFETY: `td` receives the shared texture descriptor.

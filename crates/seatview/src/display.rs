@@ -230,15 +230,12 @@ pub(crate) fn set_apart(wanted: &str) -> i32 {
             adapterId: free.sourceInfo.adapterId,
             ..Default::default()
         };
-        // SAFETY: `mode.infoType` is `DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE`.
-        unsafe {
-            mode.Anonymous.sourceMode = DISPLAYCONFIG_SOURCE_MODE {
-                width: best.width,
-                height: best.height,
-                pixelFormat: DISPLAYCONFIG_PIXELFORMAT_32BPP,
-                position: POINTL::default(),
-            };
-        }
+        mode.Anonymous.sourceMode = DISPLAYCONFIG_SOURCE_MODE {
+            width: best.width,
+            height: best.height,
+            pixelFormat: DISPLAYCONFIG_PIXELFORMAT_32BPP,
+            position: POINTL::default(),
+        };
 
         let mut new_path = free;
         new_path.flags = DISPLAYCONFIG_PATH_ACTIVE;
@@ -271,10 +268,7 @@ pub(crate) fn set_apart(wanted: &str) -> i32 {
     // SAFETY: `own[0]` has a valid `sourceInfo.Anonymous.modeInfoIdx`.
     let own_idx = unsafe { own[0].sourceInfo.Anonymous.modeInfoIdx } as usize;
     if let Some(mode) = now.modes.get_mut(own_idx) {
-        // SAFETY: `mode` is a source mode (`DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE`).
-        unsafe {
-            mode.Anonymous.sourceMode.position = corner;
-        }
+        mode.Anonymous.sourceMode.position = corner;
     }
     others.push(own[0]);
 

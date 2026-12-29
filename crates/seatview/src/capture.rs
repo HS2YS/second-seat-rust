@@ -224,7 +224,7 @@ fn send_session(
     };
 
     // SAFETY: `dev` is a valid `ID3D11Device`.
-    let ctx = unsafe { dev.GetImmediateContext() };
+    let ctx = unsafe { dev.GetImmediateContext()? };
 
     // SAFETY: retrieves the desktop duplication descriptor.
     let od = unsafe { dup.GetDesc() };
