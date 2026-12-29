@@ -208,17 +208,14 @@ pub(crate) fn set_apart(wanted: &str) -> i32 {
         return NOT_FOUND;
     }
 
-    let is_taken = |s: &DISPLAYCONFIG_PATH_SOURCE_INFO| {
-        others.iter().any(|p| same_source(&p.sourceInfo, s))
-    };
+    let is_taken =
+        |s: &DISPLAYCONFIG_PATH_SOURCE_INFO| others.iter().any(|p| same_source(&p.sourceInfo, s));
 
     // SAFETY: reading `own[0].sourceInfo.Anonymous.modeInfoIdx` on active non-virtual path.
     let own_taken = !own.is_empty() && is_taken(&own[0].sourceInfo);
     if own.is_empty() || own_taken {
         let Some(&free) = all.paths.iter().find(|p| {
-            p.targetInfo.targetAvailable.as_bool()
-                && !is_taken(&p.sourceInfo)
-                && shows(p, wanted)
+            p.targetInfo.targetAvailable.as_bool() && !is_taken(&p.sourceInfo) && shows(p, wanted)
         }) else {
             note(&format!("{wanted}: no monitor or no free screen"));
             return NOT_FOUND;
@@ -250,10 +247,7 @@ pub(crate) fn set_apart(wanted: &str) -> i32 {
         own.push(new_path);
     }
 
-    let mut corner = POINTL {
-        x: i32::MIN,
-        y: 0,
-    };
+    let mut corner = POINTL { x: i32::MIN, y: 0 };
     for p in &others {
         // SAFETY: active paths in `others` carry source `modeInfoIdx` in `Anonymous`.
         let idx = unsafe { p.sourceInfo.Anonymous.modeInfoIdx } as usize;
@@ -265,7 +259,10 @@ pub(crate) fn set_apart(wanted: &str) -> i32 {
         let right = s.position.x + s.width as i32;
         let bottom = s.position.y + s.height as i32;
         if right > corner.x || (right == corner.x && bottom > corner.y) {
-            corner = POINTL { x: right, y: bottom };
+            corner = POINTL {
+                x: right,
+                y: bottom,
+            };
         }
     }
 

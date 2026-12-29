@@ -245,8 +245,7 @@ fn send_session(
         Usage: D3D11_USAGE_DEFAULT,
         BindFlags: (D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE).0,
         CPUAccessFlags: 0,
-        MiscFlags: (D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX | D3D11_RESOURCE_MISC_SHARED_NTHANDLE)
-            .0,
+        MiscFlags: (D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX | D3D11_RESOURCE_MISC_SHARED_NTHANDLE).0,
     };
     let mut shared = None;
     // SAFETY: `td` is a valid shared keyed-mutex texture description.
@@ -346,10 +345,7 @@ pub(crate) fn send(end: u64) -> windows::core::Result<()> {
     // SAFETY: `GetTickCount64` has no preconditions.
     while unsafe { GetTickCount64() } < end {
         if let Err(err) = send_session(end, &owner, &ready, &renewed, &mut meter) {
-            note(&format!(
-                "desktop lost {:08x}, starting over",
-                err.code().0
-            ));
+            note(&format!("desktop lost {:08x}, starting over", err.code().0));
             thread::sleep(Duration::from_millis(200));
         }
     }

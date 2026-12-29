@@ -39,8 +39,7 @@ pub(crate) fn decode_pointer_pixels(
     raw: &[u8],
 ) -> Option<(u32, u32, Vec<u32>)> {
     let mono = i64::from(shape_type) == i64::from(DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME.0);
-    let masked =
-        i64::from(shape_type) == i64::from(DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR.0);
+    let masked = i64::from(shape_type) == i64::from(DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR.0);
     let w = width;
     let h = if mono { height / 2 } else { height };
     let mut px = vec![0u32; (w as usize).checked_mul(h as usize)?];
@@ -134,16 +133,12 @@ impl Pointer {
         let mut ps = None;
         // SAFETY: `v` and `p` are valid compiled shader blobs returned by `D3DCompile`.
         unsafe {
-            let v_bytes = std::slice::from_raw_parts(
-                v.GetBufferPointer().cast::<u8>(),
-                v.GetBufferSize(),
-            );
+            let v_bytes =
+                std::slice::from_raw_parts(v.GetBufferPointer().cast::<u8>(), v.GetBufferSize());
             dev.CreateVertexShader(v_bytes, None, Some(&mut vs))?;
 
-            let p_bytes = std::slice::from_raw_parts(
-                p.GetBufferPointer().cast::<u8>(),
-                p.GetBufferSize(),
-            );
+            let p_bytes =
+                std::slice::from_raw_parts(p.GetBufferPointer().cast::<u8>(), p.GetBufferSize());
             dev.CreatePixelShader(p_bytes, None, Some(&mut ps))?;
         }
 
@@ -303,8 +298,7 @@ impl Pointer {
             self.ctx
                 .PSSetShaderResources(0, Some(&[Some(shape.clone())]));
             self.ctx.OMSetBlendState(&self.blend, None, u32::MAX);
-            self.ctx
-                .OMSetRenderTargets(Some(&[Some(to.clone())]), None);
+            self.ctx.OMSetRenderTargets(Some(&[Some(to.clone())]), None);
             self.ctx.Draw(4, 0);
             self.ctx.OMSetRenderTargets(Some(&[None]), None);
         }

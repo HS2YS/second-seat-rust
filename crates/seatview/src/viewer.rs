@@ -314,9 +314,8 @@ fn show_session(
             *placed = now_tick;
             let now_rect = monitor_rect(screen);
             // SAFETY: checks whether the target monitor moved or resized.
-            let changed = unsafe {
-                !IsRectEmpty(&now_rect).as_bool() && !EqualRect(&now_rect, r).as_bool()
-            };
+            let changed =
+                unsafe { !IsRectEmpty(&now_rect).as_bool() && !EqualRect(&now_rect, r).as_bool() };
             if changed {
                 *r = now_rect;
                 // SAFETY: repositions viewer window to match updated monitor bounds.

@@ -26,8 +26,7 @@ use windows::Win32::Security::Authorization::{
 use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_FLAGS_AND_ATTRIBUTES, FILE_FLAG_FIRST_PIPE_INSTANCE,
-    FILE_SHARE_MODE, OPEN_EXISTING, PIPE_ACCESS_INBOUND, SECURITY_ANONYMOUS,
-    SECURITY_SQOS_PRESENT,
+    FILE_SHARE_MODE, OPEN_EXISTING, PIPE_ACCESS_INBOUND, SECURITY_ANONYMOUS, SECURITY_SQOS_PRESENT,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
@@ -52,8 +51,7 @@ const WAYS: u32 = 2;
 const BLOCK: u32 = WAYS * size_of::<f32>() as u32;
 const MS: u32 = RATE / 1000;
 const QUIET: u64 = 40;
-const CONVERT: u32 =
-    AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+const CONVERT: u32 = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
 
 const WAVE_FORMAT_IEEE_FLOAT_TAG: u16 = 3;
 
@@ -343,8 +341,7 @@ fn hear_once(
             }
             last = t;
             let sample_count = got_frames as usize * WAYS as usize;
-            if (i64::from(flags) & i64::from(AUDCLNT_BUFFERFLAGS_SILENT.0)) != 0 || data.is_null()
-            {
+            if (i64::from(flags) & i64::from(AUDCLNT_BUFFERFLAGS_SILENT.0)) != 0 || data.is_null() {
                 loud.clear();
                 loud.resize(sample_count, 0.0);
             } else {
@@ -583,11 +580,12 @@ fn speak_once(
             // writing `n * WAYS` floats.
             unsafe {
                 let ptr = voice.GetBuffer(n)?;
-                let out = std::slice::from_raw_parts_mut(
-                    ptr.cast::<f32>(),
-                    n as usize * WAYS as usize,
-                );
-                queue.lock().unwrap_or_else(|e| e.into_inner()).take(out, n as usize);
+                let out =
+                    std::slice::from_raw_parts_mut(ptr.cast::<f32>(), n as usize * WAYS as usize);
+                queue
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take(out, n as usize);
                 voice.ReleaseBuffer(n, 0)?;
             }
         }

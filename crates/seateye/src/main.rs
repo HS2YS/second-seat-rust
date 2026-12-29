@@ -131,7 +131,11 @@ fn append_typed_key(typed: &mut String, vk: usize, ctrl: bool, shift: bool) {
 }
 
 fn append_mouse_wheel(typed: &mut String, delta: i16) {
-    typed.push_str(if delta > 0 { "<wheel up>" } else { "<wheel down>" });
+    typed.push_str(if delta > 0 {
+        "<wheel up>"
+    } else {
+        "<wheel down>"
+    });
 }
 
 fn append_mouse_button(typed: &mut String, button: i32) {
@@ -173,7 +177,7 @@ mod win {
         waveOutOpen, waveOutPrepareHeader, waveOutWrite, CALLBACK_NULL, HWAVEOUT, WAVEFORMATEX,
         WAVEHDR, WAVE_MAPPER, WHDR_BEGINLOOP, WHDR_ENDLOOP,
     };
-    use windows::Win32::Media::Multimedia::{timeBeginPeriod, timeEndPeriod};
+    use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
     use windows::Win32::System::LibraryLoader::GetModuleHandleA;
     use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
     use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
@@ -182,7 +186,9 @@ mod win {
     use windows::Win32::UI::HiDpi::{
         GetDpiForSystem, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
     };
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, SetFocus, VK_CONTROL, VK_SHIFT};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetKeyState, SetFocus, VK_CONTROL, VK_SHIFT,
+    };
     use windows::Win32::UI::Input::{
         GetRawInputData, GetRawInputDeviceInfoA, RegisterRawInputDevices, HRAWINPUT, RAWINPUT,
         RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_INPUTSINK, RIDI_DEVICENAME, RID_INPUT,
@@ -192,10 +198,10 @@ mod win {
         CallNextHookEx, CreateWindowExA, DefWindowProcA, DispatchMessageA, GetCursorPos,
         GetMessageA, GetSystemMetrics, PeekMessageA, RegisterClassA, SetCursorPos,
         SetForegroundWindow, SetTimer, SetWindowsHookExA, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
-        LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, PM_REMOVE, SM_CXSCREEN, SM_CYSCREEN,
-        SM_REMOTESESSION, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_INPUT, WM_KEYDOWN, WM_LBUTTONDOWN,
-        WM_MBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
-        WM_XBUTTONDOWN, WNDCLASSA, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+        LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, PM_REMOVE, SM_CXSCREEN, SM_CYSCREEN, SM_REMOTESESSION,
+        WH_KEYBOARD_LL, WH_MOUSE_LL, WM_INPUT, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN,
+        WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN, WNDCLASSA,
+        WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
     };
 
     use super::{
@@ -235,7 +241,10 @@ mod win {
         unsafe {
             GetLocalTime(&mut t);
         }
-        format!("{:02}:{:02}:{:02}.{:03}", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds)
+        format!(
+            "{:02}:{:02}:{:02}.{:03}",
+            t.wHour, t.wMinute, t.wSecond, t.wMilliseconds
+        )
     }
 
     fn count(what: &str) {
@@ -784,9 +793,18 @@ mod tests {
     #[test]
     fn formats_hooks_and_typed_events() {
         assert_eq!(format_hook_mouse(true, true), "hook mouse move INJECTED");
-        assert_eq!(format_hook_mouse(false, false), "hook mouse button/wheel real");
-        assert_eq!(format_hook_key(0x41, 0x1e, false), "hook key vk 41 scan 1e real");
-        assert_eq!(format_hook_key(0x0d, 0x1c, true), "hook key vk 0d scan 1c INJECTED");
+        assert_eq!(
+            format_hook_mouse(false, false),
+            "hook mouse button/wheel real"
+        );
+        assert_eq!(
+            format_hook_key(0x41, 0x1e, false),
+            "hook key vk 41 scan 1e real"
+        );
+        assert_eq!(
+            format_hook_key(0x0d, 0x1c, true),
+            "hook key vk 0d scan 1c INJECTED"
+        );
 
         let mut typed = String::new();
         append_typed_key(&mut typed, b'A' as usize, true, false);

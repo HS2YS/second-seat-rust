@@ -95,8 +95,7 @@ mod win_app {
         // SAFETY: `sa` and `name` are valid for the duration of the call; returned handle is owned.
         let raw = unsafe { CreateEventW(Some(sa), false, false, name)? };
         // SAFETY: `raw` is a newly created event handle.
-        unsafe { OwnedHandle::from_raw(raw) }
-            .ok_or_else(|| windows::core::Error::from(E_FAIL))
+        unsafe { OwnedHandle::from_raw(raw) }.ok_or_else(|| windows::core::Error::from(E_FAIL))
     }
 
     pub(crate) struct Meter {
