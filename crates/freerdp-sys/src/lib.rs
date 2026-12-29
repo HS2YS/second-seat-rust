@@ -284,7 +284,7 @@ mod stub {
     pub type RDP_CLIENT_ENTRY_POINTS = RDP_CLIENT_ENTRY_POINTS_V1;
 
     pub unsafe extern "C" fn freerdp_client_context_new(
-        _pEntryPoints: *mut RDP_CLIENT_ENTRY_POINTS,
+        _pEntryPoints: *const RDP_CLIENT_ENTRY_POINTS,
     ) -> *mut rdpContext {
         unimplemented!("freerdp-sys built without FreeRDP libs")
     }

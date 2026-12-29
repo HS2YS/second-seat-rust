@@ -238,7 +238,7 @@ impl RdpSession for FreeRdpSession {
             *active = Some(Arc::clone(&self.shared));
         }
 
-        let mut entry = RDP_CLIENT_ENTRY_POINTS_V1 {
+        let entry = RDP_CLIENT_ENTRY_POINTS_V1 {
             Size: size_of::<RDP_CLIENT_ENTRY_POINTS_V1>() as DWORD,
             Version: RDP_CLIENT_INTERFACE_VERSION,
             ContextSize: size_of::<rdpClientContext>() as DWORD,
@@ -248,7 +248,7 @@ impl RdpSession for FreeRdpSession {
         };
 
         // SAFETY: `entry` is initialized with `Size`, `Version`, `ContextSize`, and callbacks.
-        let ctx = unsafe { freerdp_client_context_new(&mut entry) };
+        let ctx = unsafe { freerdp_client_context_new(&entry) };
         if ctx.is_null() {
             return Err(1);
         }
