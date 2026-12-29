@@ -291,8 +291,7 @@ pub fn read_line(pipe: &OwnedHandle) -> Result<Option<String>, WinError> {
         };
 
         // SAFETY: `pipe` is opened overlapped; `overlapped` outlives the pending `ReadFile`.
-        let res =
-            unsafe { ReadFile(pipe.as_raw(), Some(&mut byte), None, Some(&mut overlapped)) };
+        let res = unsafe { ReadFile(pipe.as_raw(), Some(&mut byte), None, Some(&mut overlapped)) };
         match res {
             Ok(()) => {}
             Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {}

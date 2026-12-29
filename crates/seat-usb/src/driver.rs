@@ -14,7 +14,7 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
     SetupDiOpenDevRegKey, SetupDiSetDeviceInstallParamsW, SetupDiSetDeviceRegistryPropertyW,
     DICS_FLAG_GLOBAL, DIGCF_ALLCLASSES, DIGCF_DEVICEINTERFACE, DIGCF_PRESENT,
     DIINSTALLDEVICE_FLAGS, DIREG_DEV, DI_ENUMSINGLEINF, DI_FLAGSEX_ALLOWEXCLUDEDDRVS, HDEVINFO,
-    HINF, SPDIT_COMPATDRIVER, SPDRP_CLASSGUID, SP_DEVICE_INTERFACE_DATA,
+    SPDIT_COMPATDRIVER, SPDRP_CLASSGUID, SP_DEVICE_INTERFACE_DATA,
     SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA, SP_DEVINSTALL_PARAMS_W,
     SP_DRVINFO_DATA_V2_W, SP_DRVINFO_DETAIL_DATA_W,
 };
@@ -357,26 +357,27 @@ where
 }
 
 fn set_device_interface_guids(set: HDEVINFO, node: &SP_DEVINFO_DATA) -> Result<(), UsbError> {
+    let scope = DICS_FLAG_GLOBAL.0;
     // SAFETY: opens the device hardware registry key (`DIREG_DEV`).
-    let opened = unsafe {
-        SetupDiOpenDevRegKey(set, node, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_READ_WRITE)
-    };
-    let key_raw = if !opened.is_invalid() {
-        opened
-    } else {
-        // SAFETY: falls back to creating the device hardware registry key.
-        unsafe {
-            SetupDiCreateDevRegKeyW(
-                set,
-                node,
-                DICS_FLAG_GLOBAL,
-                0,
-                DIREG_DEV,
-                HINF::default(),
-                PCWSTR::null(),
-            )
+    let key_raw = match unsafe {
+        SetupDiOpenDevRegKey(set, node, scope, 0, DIREG_DEV, KEY_READ_WRITE)
+    } {
+        Ok(k) if !k.is_invalid() => k,
+        _ => {
+            // SAFETY: falls back to creating the device hardware registry key.
+            unsafe {
+                SetupDiCreateDevRegKeyW(
+                    set,
+                    node,
+                    scope,
+                    0,
+                    DIREG_DEV,
+                    std::ptr::null(),
+                    PCWSTR::null(),
+                )
+            }
+            .map_err(|e| UsbError::api("SetupDiCreateDevRegKeyW", e))?
         }
-        .map_err(|e| UsbError::api("SetupDiCreateDevRegKeyW", e))?
     };
     let key = RegKeyGuard(key_raw);
 

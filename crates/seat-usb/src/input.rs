@@ -196,7 +196,7 @@ impl SeatInput {
     }
 
     pub fn log_path(log_dir: &Path, vid_pid: &str) -> PathBuf {
-        log_dir.join(format!("input-{}.log", vid_pid.replace(':', '-')))
+        log_dir.join(format!("input-{}.log", vid_pid.replace(':', "-")))
     }
 
     pub fn stop(&mut self) {

@@ -33,7 +33,7 @@ static LAST_POKE: Mutex<Option<Instant>> = Mutex::new(None);
 /// `PowerSettingRegisterNotification` only accepts service handles or callback subscribers) and
 /// unregisters via `PowerSettingUnregisterNotification` on drop.
 pub struct Presence {
-    handle: *mut c_void,
+    handle: HPOWERNOTIFY,
     _sub: Box<DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS>,
     dark: Arc<AtomicBool>,
 }
@@ -45,9 +45,9 @@ unsafe impl Send for Presence {}
 unsafe impl Sync for Presence {}
 
 unsafe extern "system" fn power_callback(
-    context: *mut c_void,
+    context: *const c_void,
     event_type: u32,
-    setting: *mut c_void,
+    setting: *const c_void,
 ) -> u32 {
     if event_type == PBT_POWERSETTINGCHANGE && !setting.is_null() {
         // SAFETY: `setting` points to a valid `POWERBROADCAST_SETTING` when `event_type ==
@@ -78,7 +78,7 @@ impl Presence {
             Context: Arc::as_ptr(&dark).cast_mut().cast(),
         });
 
-        let mut handle: *mut c_void = std::ptr::null_mut();
+        let mut raw_handle: *mut c_void = std::ptr::null_mut();
         let recipient = HANDLE((&raw mut *sub).cast());
         // SAFETY: `CONSOLE_DISPLAY_STATE_GUID` and `sub` are valid; `sub` remains heap-pinned in
         // `Presence` until after `PowerSettingUnregisterNotification` completes in `Drop`.
@@ -87,10 +87,10 @@ impl Presence {
                 &CONSOLE_DISPLAY_STATE_GUID,
                 DEVICE_NOTIFY_CALLBACK,
                 recipient,
-                &mut handle,
+                &mut raw_handle,
             )
         };
-        if err != ERROR_SUCCESS || handle.is_null() {
+        if err != ERROR_SUCCESS || raw_handle.is_null() {
             return Err(UsbError::from_code(
                 "PowerSettingRegisterNotification",
                 err.0,
@@ -98,7 +98,7 @@ impl Presence {
         }
 
         Ok(Self {
-            handle,
+            handle: HPOWERNOTIFY(raw_handle as isize),
             _sub: sub,
             dark,
         })
@@ -115,13 +115,13 @@ impl Presence {
 
 impl Drop for Presence {
     fn drop(&mut self) {
-        if !self.handle.is_null() {
+        if self.handle.0 != 0 {
             // SAFETY: `self.handle` was returned by `PowerSettingRegisterNotification`. Unregister
             // completes all in-flight callbacks before `_sub` and `dark` are dropped.
             unsafe {
-                let _ = PowerSettingUnregisterNotification(HPOWERNOTIFY(self.handle));
+                let _ = PowerSettingUnregisterNotification(self.handle);
             }
-            self.handle = std::ptr::null_mut();
+            self.handle = HPOWERNOTIFY::default();
         }
     }
 }
