@@ -27,7 +27,10 @@ const RETRY_DELAY: Duration = Duration::from_millis(500);
 const SESSION_POLL_DELAY: Duration = Duration::from_millis(100);
 
 pub fn run(pipe_name: &str, logs_dir: &Path) -> Result<(), RdpError> {
-    let pipe = Arc::new(connect_named_pipe_client(pipe_name, PIPE_CONNECT_TIMEOUT_MS)?);
+    let pipe = Arc::new(connect_named_pipe_client(
+        pipe_name,
+        PIPE_CONNECT_TIMEOUT_MS,
+    )?);
     let write_lock = Arc::new(Mutex::new(()));
 
     let Some(order_line) = read_line(&pipe)? else {

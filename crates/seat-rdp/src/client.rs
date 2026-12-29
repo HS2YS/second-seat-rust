@@ -26,12 +26,11 @@ use freerdp_sys::{
     FreeRDP_GfxCapsFilter, FreeRDP_GfxThinClient, FreeRDP_HasRelativeMouseEvent,
     FreeRDP_NegotiateSecurityLayer, FreeRDP_NetworkAutoDetect, FreeRDP_NlaSecurity,
     FreeRDP_Password, FreeRDP_RedirectClipboard, FreeRDP_ServerHostname,
-    FreeRDP_SupportGraphicsPipeline, FreeRDP_UnicodeInput, FreeRDP_Username, FreeRDP_VmConnectMode,
-    PubSub_SubscribeChannelConnected, RdpgfxClientContext, BOOL as FreerdpBool,
     FreeRDP_Settings_Keys_Bool, FreeRDP_Settings_Keys_String, FreeRDP_Settings_Keys_UInt32,
-    CHANNEL_RC_OK, CONNECTION_TYPE_LAN, DWORD, KBD_FLAGS_RELEASE, PIXEL_FORMAT_BGRX32,
-    RDPGFX_DVC_CHANNEL_NAME, RDP_CLIENT_ENTRY_POINTS_V1, RDP_CLIENT_INTERFACE_VERSION, UINT,
-    UINT16,
+    FreeRDP_SupportGraphicsPipeline, FreeRDP_UnicodeInput, FreeRDP_Username, FreeRDP_VmConnectMode,
+    PubSub_SubscribeChannelConnected, RdpgfxClientContext, BOOL as FreerdpBool, CHANNEL_RC_OK,
+    CONNECTION_TYPE_LAN, DWORD, KBD_FLAGS_RELEASE, PIXEL_FORMAT_BGRX32, RDPGFX_DVC_CHANNEL_NAME,
+    RDP_CLIENT_ENTRY_POINTS_V1, RDP_CLIENT_INTERFACE_VERSION, UINT, UINT16,
 };
 use seat_core::config::SeatConfig;
 use seat_core::log::{LogStyle, Logger};
@@ -177,7 +176,11 @@ impl FreeRdpSession {
         if ctx.is_null() {
             return 0;
         }
-        let _guard = self.shared.sending.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = self
+            .shared
+            .sending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let began = clock_us();
         let res = f(ctx);
         let took = clock_us().saturating_sub(began);
@@ -284,7 +287,11 @@ impl RdpSession for FreeRdpSession {
         }
         set_bool(settings, FreeRDP_NetworkAutoDetect, true);
         set_u32(settings, FreeRDP_ColorDepth, knob("depth", 32) as u32);
-        set_bool(settings, FreeRDP_SupportGraphicsPipeline, knob("gfx", 1) != 0);
+        set_bool(
+            settings,
+            FreeRDP_SupportGraphicsPipeline,
+            knob("gfx", 1) != 0,
+        );
         if knob("thin", 1) != 0 {
             set_bool(settings, FreeRDP_GfxThinClient, true);
             // Otherwise TermService uses the Progressive encoder and crashes in it.
@@ -355,10 +362,7 @@ impl RdpSession for FreeRdpSession {
             if knob("log", 0) != 0 {
                 let ledger_shared = Arc::clone(&self.shared);
                 let handle = thread::spawn(move || ledger_loop(&ledger_shared, &over));
-                *self
-                    .ledger_thread
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = Some(handle);
+                *self.ledger_thread.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
             }
         }
 
@@ -445,7 +449,11 @@ impl RdpSession for FreeRdpSession {
         let release = KBD_FLAGS_RELEASE as UINT16;
         for unit in text.encode_utf16() {
             for way in [0u16, release] {
-                let _guard = self.shared.sending.lock().unwrap_or_else(|e| e.into_inner());
+                let _guard = self
+                    .shared
+                    .sending
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 // SAFETY: `ctx` and `(*ctx).input` are valid during an open session.
                 unsafe {
                     freerdp_input_send_unicode_keyboard_event((*ctx).input, way, unit);
@@ -472,7 +480,8 @@ impl RdpSession for FreeRdpSession {
             }
             ((*g).width, (*g).height, (*g).stride, (*g).primary_buffer)
         };
-        let Some((file_hdr, info_hdr, image_size)) = build_bmp_headers(width, height, stride) else {
+        let Some((file_hdr, info_hdr, image_size)) = build_bmp_headers(width, height, stride)
+        else {
             return false;
         };
         // SAFETY: `primary_buffer` holds at least `stride * height` bytes for the GDI surface.
@@ -757,7 +766,9 @@ fn cstr_lossy(ptr: *const c_char) -> String {
         return String::new();
     }
     // SAFETY: caller passes a NUL-terminated C string pointer from FreeRDP.
-    unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
+    unsafe { CStr::from_ptr(ptr) }
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn set_env_var(key: &str, val: &str) {
@@ -782,13 +793,8 @@ fn computer_name() -> String {
     let mut buf = [0u16; 256];
     let mut len = buf.len() as u32;
     // SAFETY: `buf` has capacity `len` wide characters.
-    let ok = unsafe {
-        GetComputerNameExW(
-            ComputerNameNetBIOS,
-            Some(PWSTR(buf.as_mut_ptr())),
-            &mut len,
-        )
-    };
+    let ok =
+        unsafe { GetComputerNameExW(ComputerNameNetBIOS, Some(PWSTR(buf.as_mut_ptr())), &mut len) };
     if ok.is_ok() {
         from_wide(&buf[..len as usize])
     } else {

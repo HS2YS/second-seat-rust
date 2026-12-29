@@ -22,6 +22,9 @@ mod bindings {
 #[cfg(has_freerdp_dist)]
 pub use bindings::*;
 
+#[cfg(has_freerdp_dist)]
+pub const PIXEL_FORMAT_BGRX32: UINT32 = bindings::SEAT_PIXEL_FORMAT_BGRX32;
+
 #[cfg(not(has_freerdp_dist))]
 mod stub {
     use core::ffi::{c_char, c_int, c_uint, c_void};

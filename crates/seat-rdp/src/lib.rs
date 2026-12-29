@@ -98,7 +98,10 @@ mod tests {
         }
 
         fn send_wheel(&self, flags: u16) -> i32 {
-            self.events.lock().unwrap().push(format!("wheel:{flags:#x}"));
+            self.events
+                .lock()
+                .unwrap()
+                .push(format!("wheel:{flags:#x}"));
             1
         }
 

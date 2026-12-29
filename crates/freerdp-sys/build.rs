@@ -79,8 +79,9 @@ fn main() {
             FreeRDP_Settings_Keys.*",
         )
         .allowlist_var(
-            "RDP_CLIENT_INTERFACE_VERSION|PIXEL_FORMAT_BGRX32|CONNECTION_TYPE_LAN|\
-            KBD_FLAGS_.*|PTR_FLAGS_.*|CHANNEL_RC_OK|RDPGFX_DVC_CHANNEL_NAME",
+            "RDP_CLIENT_INTERFACE_VERSION|PIXEL_FORMAT_BGRX32|SEAT_PIXEL_FORMAT_BGRX32|\
+            CONNECTION_TYPE_LAN|KBD_FLAGS_.*|PTR_FLAGS_.*|CHANNEL_RC_OK|\
+            RDPGFX_DVC_CHANNEL_NAME",
         )
         .layout_tests(true)
         .derive_default(true)
@@ -91,7 +92,9 @@ fn main() {
     }
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
-    let bindings = builder.generate().expect("failed to generate FreeRDP bindings");
+    let bindings = builder
+        .generate()
+        .expect("failed to generate FreeRDP bindings");
     bindings
         .write_to_file(out_dir.join("bindings.rs"))
         .expect("failed to write bindings.rs");
