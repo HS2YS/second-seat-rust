@@ -27,7 +27,7 @@ pub const CONSOLE_DISPLAY_STATE_GUID: GUID = GUID::from_values(
 static GLOBAL_DARK: AtomicBool = AtomicBool::new(false);
 static LAST_POKE: Mutex<Option<Instant>> = Mutex::new(None);
 
-/// Keeps the display awake while second-seat input arrives, matching `Presence` in `SeatLink.cs`.
+/// Keeps the display awake while second-seat input arrives for `seat_rdp::link_worker`.
 ///
 /// Uses `PowerSettingRegisterNotification` with `DEVICE_NOTIFY_CALLBACK` (since
 /// `PowerSettingRegisterNotification` only accepts service handles or callback subscribers) and
