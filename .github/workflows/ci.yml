@@ -84,3 +84,37 @@ jobs:
 
       - name: Run workspace tests
         run: cargo test --workspace
+
+      - name: Build release binaries
+        run: cargo build --release -p seat -p seatview -p seateye -p seat-setup
+
+      - name: Assemble dist and verify FreeRDP DLLs
+        shell: pwsh
+        run: |
+          if (Test-Path dist) { Remove-Item -Recurse -Force dist }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target\release\Seat.exe, target\release\seatview.exe, target\release\seateye.exe, target\release\Setup.exe dist\
+          Copy-Item freerdp\dist\bin\*.dll dist\
+          Copy-Item freerdp\ssl\bin\*.dll dist\
+          Copy-Item THIRD-PARTY.txt dist\
+
+          Add-Type -Name N -Namespace W -MemberDefinition '[DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);'
+          foreach ($dll in @('freerdp3.dll', 'freerdp-client3.dll', 'winpr3.dll')) {
+            $full = (Resolve-Path (Join-Path dist $dll)).Path
+            $handle = [W.N]::LoadLibraryEx($full, [IntPtr]::Zero, 8)
+            if ($handle -eq [IntPtr]::Zero) {
+              $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+              throw "LoadLibraryEx failed for $full (Win32 error $err)"
+            }
+          }
+
+      - name: Build SecondSeatSetup.exe with embedded dist
+        shell: pwsh
+        run: |
+          cargo build --release -p seat-setup --features embed-dist
+          if ($LASTEXITCODE -ne 0) { throw "cargo build embed-dist failed" }
+          Copy-Item -Force target\release\Setup.exe SecondSeatSetup.exe
+          $item = Get-Item SecondSeatSetup.exe
+          if ($item.Length -le 1MB) {
+            throw "SecondSeatSetup.exe is unexpectedly small: $($item.Length) bytes"
+          }
