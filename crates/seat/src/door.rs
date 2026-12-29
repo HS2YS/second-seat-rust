@@ -11,8 +11,8 @@ mod win_door {
         create_named_pipe, read_line, session_of, wait_for_connection, write_line,
     };
     use windows::core::PCWSTR;
-    use windows::Win32::System::IO::CancelIoEx;
     use windows::Win32::System::Threading::{CreateEventW, SetEvent};
+    use windows::Win32::System::IO::CancelIoEx;
 
     pub type CommandHandler = Arc<dyn Fn(&str, u32) + Send + Sync>;
 

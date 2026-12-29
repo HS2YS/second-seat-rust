@@ -187,10 +187,8 @@ mod tests {
         fn new(label: &str) -> Self {
             static COUNTER: AtomicU64 = AtomicU64::new(0);
             let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-            let dir = std::env::temp_dir().join(format!(
-                "seat-pause-{label}-{}-{n}",
-                std::process::id()
-            ));
+            let dir = std::env::temp_dir()
+                .join(format!("seat-pause-{label}-{}-{n}", std::process::id()));
             fs::create_dir_all(&dir).unwrap();
             Self(dir)
         }
@@ -209,7 +207,10 @@ mod tests {
             "Factorio".to_string(),
             "sub/Game.EXE".to_string(),
         ];
-        assert_eq!(normalize_game_names(&names), vec!["Wow", "Factorio", "Game"]);
+        assert_eq!(
+            normalize_game_names(&names),
+            vec!["Wow", "Factorio", "Game"]
+        );
     }
 
     #[test]

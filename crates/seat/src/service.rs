@@ -17,7 +17,10 @@ pub fn format_arrange_args(what: &str, log_dir: &Path, monitor: &str) -> String 
 pub fn format_kept_args(kind: &str, log_dir: &Path, extra: Option<&str>) -> String {
     let log_path = log_dir.join(format!("{kind}.log"));
     match extra {
-        Some(arg) => format!("{kind} \"{}\" {FOREVER_SECONDS} \"{arg}\"", log_path.display()),
+        Some(arg) => format!(
+            "{kind} \"{}\" {FOREVER_SECONDS} \"{arg}\"",
+            log_path.display()
+        ),
         None => format!("{kind} \"{}\" {FOREVER_SECONDS}", log_path.display()),
     }
 }
@@ -71,11 +74,11 @@ mod win_service {
     use windows::core::{PCWSTR, PWSTR};
     use windows::Win32::Security::{LookupAccountNameW, PSID, SID_NAME_USE};
     use windows::Win32::System::Com::CoCreateGuid;
-    use windows::Win32::System::IO::CancelIoEx;
     use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
     use windows::Win32::System::SystemInformation::{
         ComputerNameNetBIOS, GetComputerNameExW, GetLocalTime,
     };
+    use windows::Win32::System::IO::CancelIoEx;
 
     use crate::door::SeatDoor;
 
@@ -192,8 +195,8 @@ mod win_service {
 
     fn new_guid_hex() -> Result<String, SeatError> {
         // SAFETY: `CoCreateGuid` takes no pointers and returns a fresh GUID.
-        let guid = unsafe { CoCreateGuid() }
-            .map_err(|e| SeatError::msg(format!("CoCreateGuid: {e}")))?;
+        let guid =
+            unsafe { CoCreateGuid() }.map_err(|e| SeatError::msg(format!("CoCreateGuid: {e}")))?;
         Ok(format_guid_hex(
             guid.data1,
             guid.data2,
@@ -206,9 +209,8 @@ mod win_service {
         let mut buf = [0u16; 256];
         let mut len = buf.len() as u32;
         // SAFETY: `buf` has capacity `len` wide characters.
-        let res = unsafe {
-            GetComputerNameExW(ComputerNameNetBIOS, PWSTR(buf.as_mut_ptr()), &mut len)
-        };
+        let res =
+            unsafe { GetComputerNameExW(ComputerNameNetBIOS, PWSTR(buf.as_mut_ptr()), &mut len) };
         if res.is_ok() {
             from_wide(&buf[..len as usize])
         } else {
@@ -432,11 +434,8 @@ mod win_service {
         }
 
         fn start(&mut self, files: &Files) -> Result<(), SeatError> {
-            let proc = start_in_session(
-                self.session,
-                &self.bin_dir.join(&self.exe),
-                &self.arguments,
-            )?;
+            let proc =
+                start_in_session(self.session, &self.bin_dir.join(&self.exe), &self.arguments)?;
             files.note(&format!(
                 "{} pid {} in session {}",
                 self.exe,
@@ -672,9 +671,7 @@ mod win_service {
                     }
                 }
                 if Instant::now() > deadline {
-                    return Err(SeatError::msg(format!(
-                        "{otherwise} within {seconds} s"
-                    )));
+                    return Err(SeatError::msg(format!("{otherwise} within {seconds} s")));
                 }
                 thread::sleep(Duration::from_millis(100));
             }
@@ -991,10 +988,7 @@ mod win_service {
                 return Ok(());
             };
             let current_boot = registry::boot_id();
-            if was.session != 0
-                && was.boot == current_boot
-                && user_sid(was.session)?.is_some()
-            {
+            if was.session != 0 && was.boot == current_boot && user_sid(was.session)?.is_some() {
                 logoff(was.session);
                 for _ in 0..200 {
                     if user_sid(was.session)?.is_none() {

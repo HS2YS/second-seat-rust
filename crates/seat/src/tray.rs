@@ -121,12 +121,7 @@ pub fn render_tray_icon(phase: Phase, lit: bool) -> [u32; ICON_SIZE * ICON_SIZE]
     pixels
 }
 
-fn draw_monitor(
-    pixels: &mut [u32; ICON_SIZE * ICON_SIZE],
-    x: usize,
-    color: u32,
-    filled: bool,
-) {
+fn draw_monitor(pixels: &mut [u32; ICON_SIZE * ICON_SIZE], x: usize, color: u32, filled: bool) {
     // Screen box: [x, x+14) x [6, 20), 3px border when unfilled.
     for row in 6..20 {
         for col in x..(x + 14) {
@@ -390,9 +385,8 @@ mod win_tray {
         let color_bmp = BitmapGuard(color_raw);
 
         // SAFETY: `CreateDIBSection` allocated `ICON_SIZE * ICON_SIZE * 4` writable bytes.
-        let dst = unsafe {
-            std::slice::from_raw_parts_mut(bits.cast::<u32>(), ICON_SIZE * ICON_SIZE)
-        };
+        let dst =
+            unsafe { std::slice::from_raw_parts_mut(bits.cast::<u32>(), ICON_SIZE * ICON_SIZE) };
         dst.copy_from_slice(&pixels);
 
         // SAFETY: `mask_bits` holds 128 bytes for a 32x32 1-bpp monochrome AND mask.
@@ -507,10 +501,8 @@ mod win_tray {
             let next = TRAY.with(|cell| {
                 let slot = cell.borrow();
                 let rt = slot.as_ref()?;
-                rt.updates
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .pop_front()
+                let mut guard = rt.updates.lock().unwrap_or_else(|e| e.into_inner());
+                guard.pop_front()
             });
             let Some(update) = next else {
                 break;
@@ -543,11 +535,7 @@ mod win_tray {
         let snapshot = TRAY.with(|cell| {
             let slot = cell.borrow();
             let rt = slot.as_ref()?;
-            Some((
-                rt.ui.state_text.clone(),
-                rt.ui.act_text,
-                rt.ui.act_enabled,
-            ))
+            Some((rt.ui.state_text.clone(), rt.ui.act_text, rt.ui.act_enabled))
         });
         let Some((state_text, act_text, act_enabled)) = snapshot else {
             return;
@@ -865,7 +853,10 @@ mod tests {
         let mut ui = TrayUiState::default();
         assert_eq!(ui.phase, Phase::Failed);
         assert!(!ui.known);
-        assert_eq!(ui.state_text, "Second seat failed: The service is not responding");
+        assert_eq!(
+            ui.state_text,
+            "Second seat failed: The service is not responding"
+        );
         assert_eq!(ui.act_text, "Try again");
         assert!(ui.act_enabled);
         assert_eq!(ui.click_command(), "open");
@@ -932,7 +923,10 @@ mod tests {
             parse_pipe_line("Open|since 12:00"),
             Some((Phase::Open, "since 12:00".to_string()))
         );
-        assert_eq!(parse_pipe_line("Closed|"), Some((Phase::Closed, String::new())));
+        assert_eq!(
+            parse_pipe_line("Closed|"),
+            Some((Phase::Closed, String::new()))
+        );
         assert_eq!(parse_pipe_line("NoPipe"), None);
         assert_eq!(parse_pipe_line("Bogus|x"), None);
     }
