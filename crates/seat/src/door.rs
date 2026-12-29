@@ -197,4 +197,4 @@ mod win_door {
 }
 
 #[cfg(windows)]
-pub use win_door::{CommandHandler, SeatDoor};
+pub use win_door::SeatDoor;

@@ -335,7 +335,7 @@ mod win_tray {
         if let Ok(handle) = unsafe {
             LoadImageW(
                 hinst,
-                PCWSTR(1usize as *const u16),
+                PCWSTR(std::ptr::without_provenance::<u16>(1)),
                 IMAGE_ICON,
                 0,
                 0,
@@ -632,7 +632,7 @@ mod win_tray {
                 LRESULT(0)
             }
             WM_COMMAND => {
-                let id = (wparam.0 as usize) & 0xffff;
+                let id = wparam.0 & 0xffff;
                 if id == ID_MENU_ACT {
                     send_act_command();
                 }
