@@ -106,12 +106,14 @@ mod win_ui {
         DT_WORDBREAK, FONT_QUALITY, HBRUSH, HDC, HFONT, HGDIOBJ, LOGFONTW, TRANSPARENT,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::SystemServices::{
+        SS_CENTER, SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_LEFT, SS_NOPREFIX,
+    };
     use windows::Win32::UI::Controls::{
         InitCommonControlsEx, ICC_STANDARD_CLASSES, ICC_WIN95_CLASSES, INITCOMMONCONTROLSEX,
     };
     use windows::Win32::UI::HiDpi::{
-        GetDpiForWindow, SetProcessDpiAwarenessContext,
-        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
     use windows::Win32::UI::Input::{
@@ -122,20 +124,19 @@ mod win_ui {
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
         GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW,
         GetWindowTextW, IsDialogMessageW, KillTimer, LoadCursorW, LoadIconW, LoadImageW,
-        PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW, SetForegroundWindow,
-        SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
-        SystemParametersInfoW, TranslateMessage, BN_CLICKED, BS_PUSHBUTTON, CBN_DROPDOWN,
-        CBN_EDITCHANGE, CBN_SELCHANGE, CBN_SELENDOK, CBS_AUTOHSCROLL, CBS_DROPDOWN,
-        CBS_DROPDOWNLIST, CBS_HASSTRINGS, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT,
-        CB_SETCURSEL, ES_AUTOHSCROLL, ES_PASSWORD, GWLP_USERDATA, HICON, HMENU, IDC_ARROW,
-        IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTSIZE, MSG, NONCLIENTMETRICSW, SM_CXSCREEN,
-        SM_CYSCREEN, SPI_GETNONCLIENTMETRICS, SS_CENTER, SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_LEFT,
-        SS_NOPREFIX, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_SHOW, SW_SHOWNOACTIVATE,
-        SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR,
-        WM_CLOSE, WM_COMMAND, WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_INPUT,
-        WM_KEYDOWN, WM_KEYUP, WM_SETFONT, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSW,
-        WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED,
-        WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+        PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW, SetForegroundWindow, SetTimer,
+        SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW,
+        TranslateMessage, BN_CLICKED, BS_PUSHBUTTON, CBN_DROPDOWN, CBN_EDITCHANGE, CBN_SELCHANGE,
+        CBN_SELENDOK, CBS_AUTOHSCROLL, CBS_DROPDOWN, CBS_DROPDOWNLIST, CBS_HASSTRINGS, CB_ADDSTRING,
+        CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, ES_AUTOHSCROLL, ES_PASSWORD, GWLP_USERDATA,
+        HICON, HMENU, IDC_ARROW, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTSIZE, MSG,
+        NONCLIENTMETRICSW, SM_CXSCREEN, SM_CYSCREEN, SPI_GETNONCLIENTMETRICS, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOZORDER, SW_SHOW, SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+        WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CREATE,
+        WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_INPUT, WM_KEYDOWN, WM_KEYUP, WM_SETFONT,
+        WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_POPUP, WS_SYSMENU, WS_TABSTOP,
+        WS_VISIBLE, WS_VSCROLL,
     };
 
     use crate::account;
@@ -190,10 +191,7 @@ mod win_ui {
     }
 
     #[derive(Clone, Copy)]
-    struct SendHwnd(HWND);
-
-    // SAFETY: Win32 `PostMessageW` is safe to invoke across threads.
-    unsafe impl Send for SendHwnd {}
+    struct SendHwnd(usize);
 
     trait IntoFontField<T> {
         fn into_font_field(self) -> T;
@@ -392,11 +390,12 @@ mod win_ui {
             bottom: 0,
         };
         let mut wide = to_wide(text);
+        let cap = wide.len().saturating_sub(1);
         // SAFETY: `wide` is NUL-terminated UTF-16 and `rect` receives calculated height.
         unsafe {
             let _ = DrawTextW(
                 hdc,
-                &mut wide[..wide.len().saturating_sub(1)],
+                &mut wide[..cap],
                 &mut rect,
                 DT_CALCRECT | DT_WORDBREAK,
             );
@@ -555,13 +554,7 @@ mod win_ui {
             // Mouse
             move_ctrl(self.mouse_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
             move_ctrl(self.mouse_hwnd, ctrl_x, y, dev_w, row_h);
-            move_ctrl(
-                self.find_mouse_hwnd,
-                ctrl_x + dev_w + gap,
-                y,
-                find_w,
-                row_h,
-            );
+            move_ctrl(self.find_mouse_hwnd, ctrl_x + dev_w + gap, y, find_w, row_h);
             y += row_h + row_gap;
 
             // Keyboard
@@ -822,9 +815,7 @@ mod win_ui {
             let path = input_path(device);
             let id = usb_id(&path);
             let name = product_name(&path);
-            let count = id
-                .as_deref()
-                .map_or(0, is_valid_usb_single_check_count);
+            let count = id.as_deref().map_or(0, is_valid_usb_single_check_count);
             let clicked_id = self.clicked.and_then(|c| usb_id(&input_path(c)));
 
             if let Some(ref dev_id) = id {
@@ -851,7 +842,11 @@ mod win_ui {
                     }
                 }
             } else {
-                let what_name = if name.is_empty() { "This device" } else { &name };
+                let what_name = if name.is_empty() {
+                    "This device"
+                } else {
+                    &name
+                };
                 self.say(
                     &format!(
                         "{what_name} is not connected through USB. \
@@ -913,7 +908,9 @@ mod win_ui {
                     w,
                     h,
                     flash,
-                    HMENU(std::ptr::without_provenance_mut(usize::from(ID_FLASH_LABEL))),
+                    HMENU(std::ptr::without_provenance_mut(usize::from(
+                        ID_FLASH_LABEL,
+                    ))),
                     self.hinst,
                     None,
                 )
@@ -986,11 +983,10 @@ mod win_ui {
                 Value::String(user_text.trim().to_string()),
             );
             let devs = deduplicate_devices(&mouse_id, &keyboard_id);
-            self.settings
-                .insert("devices".to_string(), json!(devs));
+            self.settings.insert("devices".to_string(), json!(devs));
 
             let settings_clone = self.settings.clone();
-            let target = SendHwnd(self.hwnd);
+            let target = SendHwnd(self.hwnd.0 as usize);
             self.busy = true;
             self.set_enabled(false);
             self.say("Installing…", false);
@@ -998,10 +994,11 @@ mod win_ui {
             thread::spawn(move || {
                 let res = install(Some(&settings_clone), &pass_text);
                 let boxed = Box::into_raw(Box::new(res));
-                // SAFETY: `target.0` is the live setup window; `boxed` is reclaimed on receipt.
+                let target_hwnd = HWND(std::ptr::without_provenance_mut(target.0));
+                // SAFETY: `target_hwnd` is the live setup window; `boxed` is reclaimed on receipt.
                 unsafe {
                     let _ = PostMessageW(
-                        target.0,
+                        target_hwnd,
                         WM_APP_INSTALL_DONE,
                         WPARAM(0),
                         LPARAM(boxed as isize),
@@ -1132,9 +1129,8 @@ mod win_ui {
                         st.hwnd = hwnd;
                         let hinst = st.hinst;
                         let ss = WINDOW_STYLE(SS_LEFT | SS_NOPREFIX);
-                        let ss_dev = WINDOW_STYLE(
-                            SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOPREFIX,
-                        );
+                        let ss_dev =
+                            WINDOW_STYLE(SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOPREFIX);
                         let cb_list = WS_TABSTOP
                             | WS_VSCROLL
                             | WINDOW_STYLE((CBS_DROPDOWNLIST | CBS_HASSTRINGS) as u32);
@@ -1176,14 +1172,8 @@ mod win_ui {
                         );
                         st.find_mouse_hwnd =
                             create_ctrl(hwnd, hinst, w!("BUTTON"), "Find", btn, ID_FIND_MOUSE);
-                        st.keyboard_lbl = create_ctrl(
-                            hwnd,
-                            hinst,
-                            w!("STATIC"),
-                            "Keyboard",
-                            ss,
-                            ID_LBL_KEYBOARD,
-                        );
+                        st.keyboard_lbl =
+                            create_ctrl(hwnd, hinst, w!("STATIC"), "Keyboard", ss, ID_LBL_KEYBOARD);
                         st.keyboard_hwnd = create_ctrl(
                             hwnd,
                             hinst,
@@ -1192,14 +1182,8 @@ mod win_ui {
                             ss_dev,
                             ID_KEYBOARD_TEXT,
                         );
-                        st.find_keyboard_hwnd = create_ctrl(
-                            hwnd,
-                            hinst,
-                            w!("BUTTON"),
-                            "Find",
-                            btn,
-                            ID_FIND_KEYBOARD,
-                        );
+                        st.find_keyboard_hwnd =
+                            create_ctrl(hwnd, hinst, w!("BUTTON"), "Find", btn, ID_FIND_KEYBOARD);
                         st.user_lbl = create_ctrl(
                             hwnd,
                             hinst,
@@ -1210,23 +1194,14 @@ mod win_ui {
                         );
                         st.user_hwnd =
                             create_ctrl(hwnd, hinst, w!("COMBOBOX"), "", cb_edit, ID_USER);
-                        st.password_lbl = create_ctrl(
-                            hwnd,
-                            hinst,
-                            w!("STATIC"),
-                            "Password",
-                            ss,
-                            ID_LBL_PASSWORD,
-                        );
+                        st.password_lbl =
+                            create_ctrl(hwnd, hinst, w!("STATIC"), "Password", ss, ID_LBL_PASSWORD);
                         st.password_hwnd =
                             create_ctrl(hwnd, hinst, w!("EDIT"), "", ed_pass, ID_PASSWORD);
-                        st.about_hwnd =
-                            create_ctrl(hwnd, hinst, w!("STATIC"), "", ss, ID_ABOUT);
-                        st.said_hwnd =
-                            create_ctrl(hwnd, hinst, w!("STATIC"), "", ss, ID_SAID);
+                        st.about_hwnd = create_ctrl(hwnd, hinst, w!("STATIC"), "", ss, ID_ABOUT);
+                        st.said_hwnd = create_ctrl(hwnd, hinst, w!("STATIC"), "", ss, ID_SAID);
                         let go_text = if installed() { "Update" } else { "Install" };
-                        st.go_hwnd =
-                            create_ctrl(hwnd, hinst, w!("BUTTON"), go_text, btn, ID_GO);
+                        st.go_hwnd = create_ctrl(hwnd, hinst, w!("BUTTON"), go_text, btn, ID_GO);
 
                         st.apply_fonts(dpi);
 
@@ -1253,12 +1228,8 @@ mod win_ui {
                         } else if st.users_list.len() == 1 {
                             // SAFETY: selects the sole non-owner account if none configured yet.
                             unsafe {
-                                let _ = SendMessageW(
-                                    st.user_hwnd,
-                                    CB_SETCURSEL,
-                                    WPARAM(0),
-                                    LPARAM(0),
-                                );
+                                let _ =
+                                    SendMessageW(st.user_hwnd, CB_SETCURSEL, WPARAM(0), LPARAM(0));
                             }
                         }
 

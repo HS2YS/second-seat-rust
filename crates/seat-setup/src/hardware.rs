@@ -277,8 +277,10 @@ mod win_hw {
             Err(e) if e.code() == ERROR_INSUFFICIENT_BUFFER.to_hresult() && needed > 0 => {
                 buf.resize(needed as usize, 0);
                 // SAFETY: `buf` has length `needed`.
-                unsafe { SetupDiGetDeviceInstanceIdW(set, node, Some(&mut buf), Some(&mut needed)) }
-                    .ok()?;
+                unsafe {
+                    SetupDiGetDeviceInstanceIdW(set, node, Some(&mut buf), Some(&mut needed))
+                }
+                .ok()?;
                 Some(from_wide(&buf))
             }
             Err(_) => None,
@@ -350,8 +352,7 @@ mod win_hw {
             if let Ok(enumerator) =
                 CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
             {
-                if let Ok(collection) =
-                    enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)
+                if let Ok(collection) = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)
                 {
                     let count = collection.GetCount().unwrap_or(0);
                     for i in 0..count {
@@ -435,7 +436,11 @@ mod win_hw {
 
         let mut choices = Vec::new();
         for parts in &instances {
-            let duplicate = instances.iter().filter(|other| other[1] == parts[1]).count() > 1;
+            let duplicate = instances
+                .iter()
+                .filter(|other| other[1] == parts[1])
+                .count()
+                > 1;
             let full_id = parts.join("\\");
             let edid = read_edid(&full_id);
             let mut c = monitor_choice_from_instance(
@@ -542,11 +547,10 @@ mod win_hw {
             return String::new();
         };
         let mut buf = [0u16; 128];
-        let byte_len = (buf.len() * size_of::<u16>()) as u32;
+        let byte_len = std::mem::size_of_val(&buf) as u32;
         // SAFETY: `handle` is open and `buf` is `byte_len` bytes long.
-        let ok = unsafe {
-            HidD_GetProductString(handle.as_raw(), buf.as_mut_ptr().cast(), byte_len)
-        };
+        let ok =
+            unsafe { HidD_GetProductString(handle.as_raw(), buf.as_mut_ptr().cast(), byte_len) };
         if ok.into_bool() {
             from_wide(&buf).trim().to_string()
         } else {
@@ -606,13 +610,13 @@ mod tests {
         assert_eq!(single.name, "Dell U2723QE (DELA1B2)");
         assert_eq!(single.value, "DELA1B2");
         assert_eq!(single.path, "DELA1B2#4&abc&0&UID256#");
-        assert_eq!((single.width, single.height, single.scale), (3840, 2160, 150));
-
-        let dup = monitor_choice_from_instance(
-            ("DISPLAY", "DELA1B2", "4&abc&0&UID257"),
-            true,
-            None,
+        assert_eq!(
+            (single.width, single.height, single.scale),
+            (3840, 2160, 150)
         );
+
+        let dup =
+            monitor_choice_from_instance(("DISPLAY", "DELA1B2", "4&abc&0&UID257"), true, None);
         assert_eq!(dup.name, "DELA1B2");
         assert_eq!(dup.value, "DELA1B2#4&abc&0&UID257#");
         assert_eq!((dup.width, dup.height, dup.scale), (1920, 1080, 100));

@@ -34,7 +34,10 @@ fn build_manifest_with_comctl(src_manifest: &Path, out_manifest: &Path) {
         out.push_str(&raw[idx..]);
         out
     } else {
-        panic!("invalid manifest XML in {}: missing </assembly>", src_manifest.display());
+        panic!(
+            "invalid manifest XML in {}: missing </assembly>",
+            src_manifest.display()
+        );
     };
     fs::write(out_manifest, content)
         .unwrap_or_else(|e| panic!("failed to write {}: {e}", out_manifest.display()));
@@ -69,8 +72,8 @@ fn pack_dist_zip(dist_dir: &Path, out_zip: &Path) {
         writer
             .start_file(name, options)
             .unwrap_or_else(|e| panic!("failed to start zip entry {name}: {e}"));
-        let mut src = File::open(&path)
-            .unwrap_or_else(|e| panic!("failed to open {}: {e}", path.display()));
+        let mut src =
+            File::open(&path).unwrap_or_else(|e| panic!("failed to open {}: {e}", path.display()));
         io::copy(&mut src, &mut writer)
             .unwrap_or_else(|e| panic!("failed to pack {}: {e}", path.display()));
     }

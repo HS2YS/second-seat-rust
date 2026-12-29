@@ -386,8 +386,15 @@ mod win_install {
         let subkey_w = to_wide(subkey);
         let mut key = HKEY::default();
         // SAFETY: checks whether registry key exists.
-        let err =
-            unsafe { RegOpenKeyExW(root, PCWSTR(subkey_w.as_ptr()), 0, KEY_QUERY_VALUE, &mut key) };
+        let err = unsafe {
+            RegOpenKeyExW(
+                root,
+                PCWSTR(subkey_w.as_ptr()),
+                0,
+                KEY_QUERY_VALUE,
+                &mut key,
+            )
+        };
         if err == ERROR_SUCCESS {
             // SAFETY: `key` was opened by `RegOpenKeyExW`.
             unsafe {
@@ -494,8 +501,13 @@ mod win_install {
         }
         registry::write_dword(HKEY_LOCAL_MACHINE, PROGRAMS_KEY, "NoRepair", 1)
             .map_err(|e| e.to_string())?;
-        registry::write_dword(HKEY_LOCAL_MACHINE, PROGRAMS_KEY, "EstimatedSize", dir_size_kb(&bin))
-            .map_err(|e| e.to_string())?;
+        registry::write_dword(
+            HKEY_LOCAL_MACHINE,
+            PROGRAMS_KEY,
+            "EstimatedSize",
+            dir_size_kb(&bin),
+        )
+        .map_err(|e| e.to_string())?;
 
         start_seat_service()?;
         Command::new("explorer.exe")
@@ -617,7 +629,10 @@ mod tests {
 
     #[test]
     fn deduplicates_devices_preserving_order() {
-        assert_eq!(deduplicate_devices("1234:0001", "1234:0001"), vec!["1234:0001"]);
+        assert_eq!(
+            deduplicate_devices("1234:0001", "1234:0001"),
+            vec!["1234:0001"]
+        );
         assert_eq!(
             deduplicate_devices("1234:0001", "1234:0002"),
             vec!["1234:0001", "1234:0002"]
@@ -643,6 +658,9 @@ mod tests {
         unpack_zip_bytes_with_delete(&buf.into_inner(), &dir.0, |p| fs::remove_file(p)).unwrap();
         assert!(!dir.0.join("stale.dll").exists());
         assert_eq!(fs::read(dir.0.join("Seat.exe")).unwrap(), b"seat-bin");
-        assert_eq!(fs::read(dir.0.join("freerdp3.dll")).unwrap(), b"freerdp-dll");
+        assert_eq!(
+            fs::read(dir.0.join("freerdp3.dll")).unwrap(),
+            b"freerdp-dll"
+        );
     }
 }

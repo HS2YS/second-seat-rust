@@ -15,9 +15,8 @@ mod win_account {
         USER_PRIV_USER,
     };
     use windows::Win32::Security::{
-        CreateWellKnownSid, LogonUserW, LookupAccountNameW, LookupAccountSidW,
-        WinBuiltinUsersSid, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, PSID,
-        SID_NAME_USE,
+        CreateWellKnownSid, LogonUserW, LookupAccountNameW, LookupAccountSidW, WinBuiltinUsersSid,
+        LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, PSID, SID_NAME_USE,
     };
     use windows::Win32::System::SystemInformation::{ComputerNameNetBIOS, GetComputerNameExW};
 
@@ -134,12 +133,10 @@ mod win_account {
     }
 
     pub fn at_the_screen() -> Result<String, String> {
-        let (user, domain) =
-            session_username(current_session_id()).map_err(|e| e.to_string())?;
+        let (user, domain) = session_username(current_session_id()).map_err(|e| e.to_string())?;
         if user.is_empty() {
             return Err(
-                "Run the setup from the desktop of the person who owns the first seat."
-                    .to_string(),
+                "Run the setup from the desktop of the person who owns the first seat.".to_string(),
             );
         }
         let full = if domain.is_empty() {
@@ -221,10 +218,8 @@ mod win_account {
         let mut group_sid_size = size_of::<[u64; 16]>() as u32;
         let group_psid = PSID(group_sid_buf.as_mut_ptr().cast());
         // SAFETY: `group_sid_buf` exceeds `SECURITY_MAX_SID_SIZE`.
-        unsafe {
-            CreateWellKnownSid(WinBuiltinUsersSid, None, group_psid, &mut group_sid_size)
-        }
-        .map_err(|e| WinError::api("CreateWellKnownSid(Users)", e).to_string())?;
+        unsafe { CreateWellKnownSid(WinBuiltinUsersSid, None, group_psid, &mut group_sid_size) }
+            .map_err(|e| WinError::api("CreateWellKnownSid(Users)", e).to_string())?;
 
         let mut cch_name = 0u32;
         let mut cch_domain = 0u32;
