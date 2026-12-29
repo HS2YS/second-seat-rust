@@ -43,17 +43,17 @@ mod win_account {
     }
 
     trait AccountFlagBits {
-        fn is_disabled(self) -> bool;
+        fn is_disabled(&self) -> bool;
     }
 
     impl AccountFlagBits for u32 {
-        fn is_disabled(self) -> bool {
-            (self & UF_ACCOUNTDISABLE.0) != 0
+        fn is_disabled(&self) -> bool {
+            (*self & UF_ACCOUNTDISABLE.0) != 0
         }
     }
 
     impl AccountFlagBits for USER_ACCOUNT_FLAGS {
-        fn is_disabled(self) -> bool {
+        fn is_disabled(&self) -> bool {
             (self.0 & UF_ACCOUNTDISABLE.0) != 0
         }
     }

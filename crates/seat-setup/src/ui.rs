@@ -205,7 +205,7 @@ mod win_ui {
 
     impl IntoFontField<u8> for FONT_QUALITY {
         fn into_font_field(self) -> u8 {
-            self.0 as u8
+            self.0
         }
     }
 
@@ -1556,7 +1556,7 @@ mod win_ui {
                 continue;
             }
             // SAFETY: processes standard dialog Tab navigation and dispatches messages.
-            if !unsafe { IsDialogMessageW(hwnd, &mut msg) }.as_bool() {
+            if !unsafe { IsDialogMessageW(hwnd, &msg) }.as_bool() {
                 unsafe {
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
