@@ -209,7 +209,7 @@ mod win {
 
     use super::{
         append_mouse_button, append_mouse_wheel, append_typed_key, format_hook_key,
-        format_hook_mouse, generate_tone_samples, parse_seconds, EyeSummary, Seen,
+        format_hook_mouse, generate_tone_samples, parse_seconds, EyeSummary, FooterReport, Seen,
     };
 
     const MOUSE_MOVE_ABSOLUTE_FLAG: u16 = 0x0001;
