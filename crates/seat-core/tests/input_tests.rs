@@ -445,11 +445,11 @@ fn audio_queue_and_edid_smoke() {
     assert_eq!(q.spare_frames(), INITIAL_SPARE + STEP_SPARE);
     assert!(q.spare_frames() <= MOST);
 
-    // Jump when exceeding JUMP_LIMIT.
-    q.put(&vec![
-        0.5_f32;
-        (need + q.spare_frames() + JUMP_LIMIT + 2 * MS) * WAYS
-    ]);
+    // Resume playback, then jump when backlog exceeds JUMP_LIMIT.
+    q.put(&vec![0.5_f32; (need + q.spare_frames() - MS) * WAYS]);
+    q.take(&mut out, need);
+    assert!(q.is_playing());
+    q.put(&vec![0.5_f32; (need + JUMP_LIMIT + 2 * MS) * WAYS]);
     q.take(&mut out, need);
     assert_eq!(q.jumps(), 1);
 
