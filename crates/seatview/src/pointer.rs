@@ -145,7 +145,7 @@ impl Pointer {
         let bd = D3D11_BUFFER_DESC {
             ByteWidth: 16,
             Usage: D3D11_USAGE_DEFAULT,
-            BindFlags: D3D11_BIND_CONSTANT_BUFFER.0,
+            BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
             ..Default::default()
         };
         let mut box_buf = None;
@@ -206,7 +206,7 @@ impl Pointer {
                 Quality: 0,
             },
             Usage: D3D11_USAGE_DEFAULT,
-            BindFlags: D3D11_BIND_SHADER_RESOURCE.0,
+            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
             ..Default::default()
         };
         let data = D3D11_SUBRESOURCE_DATA {

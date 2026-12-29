@@ -29,7 +29,7 @@ mod win_app {
     use windows::Win32::Graphics::Dxgi::{
         CreateDXGIFactory1, IDXGIAdapter, IDXGIAdapter1, IDXGIFactory1,
     };
-    use windows::Win32::Media::Multimedia::{timeBeginPeriod, timeEndPeriod};
+    use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
     use windows::Win32::Security::Authorization::{
         ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
     };

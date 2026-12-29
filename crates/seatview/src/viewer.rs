@@ -8,10 +8,10 @@ use seat_win::from_wide;
 use seat_win::handle::OwnedHandle;
 use windows::core::{w, Interface, HRESULT};
 use windows::Win32::Foundation::{
-    BOOL, E_FAIL, HWND, POINT, RECT, S_OK, TRUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    BOOL, HWND, LPARAM, LRESULT, POINT, RECT, S_OK, TRUE, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
 };
 use windows::Win32::Graphics::Direct3D11::{
-    ID3D11Device, ID3D11Device1, ID3D11DeviceContext, ID3D11Texture2D, D3D11_TEXTURE2D_DESC,
+    ID3D11Device, ID3D11Device1, ID3D11Texture2D, D3D11_TEXTURE2D_DESC,
 };
 use windows::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXCLUDED_FROM_PEEK,
@@ -189,7 +189,7 @@ impl Uncovered {
         unsafe {
             let _ = SetWindowPos(
                 seat,
-                Some(HWND_TOPMOST),
+                HWND_TOPMOST,
                 0,
                 0,
                 0,
@@ -259,10 +259,8 @@ fn show_session(
     };
 
     let key: IDXGIKeyedMutex = shared.cast()?;
-    let mut ctx_opt: Option<ID3D11DeviceContext> = None;
     // SAFETY: `dev` is a valid `ID3D11Device`.
-    unsafe { dev.GetImmediateContext(&mut ctx_opt) };
-    let ctx = ctx_opt.ok_or_else(|| windows::core::Error::from(E_FAIL))?;
+    let ctx = unsafe { dev.GetImmediateContext() };
 
     let mut td = D3D11_TEXTURE2D_DESC::default();
     // SAFETY: `td` receives the shared texture descriptor.
@@ -322,7 +320,7 @@ fn show_session(
                 unsafe {
                     let _ = SetWindowPos(
                         w,
-                        Some(HWND_TOPMOST),
+                        HWND_TOPMOST,
                         r.left,
                         r.top,
                         r.right - r.left,
@@ -370,6 +368,16 @@ fn show_session(
     Ok(false)
 }
 
+unsafe extern "system" fn wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: delegates unhandled window messages to default Win32 handler.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
 pub(crate) fn show(end: u64, wanted: &str) -> windows::core::Result<()> {
     let screen = screen_for(wanted);
     let mut r = monitor_rect(&screen);
@@ -381,7 +389,7 @@ pub(crate) fn show(end: u64, wanted: &str) -> windows::core::Result<()> {
     }
 
     let wc = WNDCLASSW {
-        lpfnWndProc: Some(DefWindowProcW),
+        lpfnWndProc: Some(wnd_proc),
         lpszClassName: w!("SeatView"),
         ..Default::default()
     };

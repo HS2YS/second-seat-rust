@@ -14,7 +14,7 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{
     IDXGIKeyedMutex, IDXGIOutput1, IDXGIOutputDuplication, IDXGIResource1, DXGI_ERROR_NOT_FOUND,
-    DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_DESC, DXGI_OUTDUPL_FRAME_INFO, DXGI_SHARED_RESOURCE_READ,
+    DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, DXGI_SHARED_RESOURCE_READ,
     DXGI_SHARED_RESOURCE_WRITE,
 };
 use windows::Win32::System::SystemInformation::GetTickCount64;
@@ -223,15 +223,14 @@ fn send_session(
         }
     };
 
-    let mut ctx_opt: Option<ID3D11DeviceContext> = None;
     // SAFETY: `dev` is a valid `ID3D11Device`.
-    unsafe { dev.GetImmediateContext(&mut ctx_opt) };
-    let ctx = ctx_opt.ok_or_else(|| windows::core::Error::from(E_FAIL))?;
+    let ctx = unsafe { dev.GetImmediateContext() };
 
-    let mut od = DXGI_OUTDUPL_DESC::default();
-    // SAFETY: `od` receives the desktop duplication descriptor.
-    unsafe { dup.GetDesc(&mut od) };
+    // SAFETY: retrieves the desktop duplication descriptor.
+    let od = unsafe { dup.GetDesc() };
 
+    let bind = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    let misc = D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
     let td = D3D11_TEXTURE2D_DESC {
         Width: od.ModeDesc.Width,
         Height: od.ModeDesc.Height,
@@ -243,9 +242,9 @@ fn send_session(
             Quality: 0,
         },
         Usage: D3D11_USAGE_DEFAULT,
-        BindFlags: (D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE).0,
+        BindFlags: bind.0 as u32,
         CPUAccessFlags: 0,
-        MiscFlags: (D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX | D3D11_RESOURCE_MISC_SHARED_NTHANDLE).0,
+        MiscFlags: misc.0 as u32,
     };
     let mut shared = None;
     // SAFETY: `td` is a valid shared keyed-mutex texture description.

@@ -164,9 +164,7 @@ mod win {
     use std::thread;
 
     use windows::core::s;
-    use windows::Win32::Foundation::{
-        HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SYSTEMTIME, WPARAM,
-    };
+    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Dwm::DwmFlush;
     use windows::Win32::Graphics::Gdi::{
         BitBlt, CreateCompatibleDC, CreateDIBSection, FillRect, GdiFlush, GetDC, GetStockObject,
@@ -236,11 +234,8 @@ mod win {
     }
 
     fn local_timestamp() -> String {
-        let mut t = SYSTEMTIME::default();
-        // SAFETY: `t` is a valid `SYSTEMTIME` out-pointer.
-        unsafe {
-            GetLocalTime(&mut t);
-        }
+        // SAFETY: `GetLocalTime` returns the current local `SYSTEMTIME`.
+        let t = unsafe { GetLocalTime() };
         format!(
             "{:02}:{:02}:{:02}.{:03}",
             t.wHour, t.wMinute, t.wSecond, t.wMilliseconds
@@ -317,7 +312,7 @@ mod win {
                 if r.header.dwType == RIM_TYPEMOUSE.0 {
                     // SAFETY: `dwType == RIM_TYPEMOUSE` selects `r.data.mouse`.
                     let m = unsafe { r.data.mouse };
-                    let absolute = (m.usFlags & MOUSE_MOVE_ABSOLUTE_FLAG) != 0;
+                    let absolute = (m.usFlags.0 & MOUSE_MOVE_ABSOLUTE_FLAG) != 0;
                     if m.lLastX != 0 || m.lLastY != 0 {
                         let at = qpc_now();
                         if let Some(mutex) = STATE.get() {
@@ -417,7 +412,7 @@ mod win {
             return;
         };
         // SAFETY: `w` is a valid window created on this thread.
-        let dc = unsafe { GetDC(Some(w)) };
+        let dc = unsafe { GetDC(w) };
         if dc.0.is_null() {
             return;
         }
@@ -466,11 +461,11 @@ mod win {
         }
         // SAFETY: `window.0` is the live main window; creates a compatible memory DC.
         let (dc, world) = unsafe {
-            let dc = GetDC(Some(window.0));
+            let dc = GetDC(window.0);
             if dc.0.is_null() {
                 return;
             }
-            let world = CreateCompatibleDC(Some(dc));
+            let world = CreateCompatibleDC(dc);
             (dc, world)
         };
         if world.0.is_null() {
@@ -490,8 +485,7 @@ mod win {
         };
         let mut bits: *mut c_void = std::ptr::null_mut();
         // SAFETY: `bmi` describes a valid 32-bpp DIB section of `w x (2 * h)` pixels.
-        let created_dib =
-            unsafe { CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) };
+        let created_dib = unsafe { CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0) };
         let Ok(dib) = created_dib else {
             return;
         };
@@ -519,7 +513,7 @@ mod win {
         loop {
             // SAFETY: blits `w x h` slice from `world` to `dc` and syncs with DWM.
             unsafe {
-                let _ = BitBlt(dc, 0, 0, w, h, Some(world), 0, y, SRCCOPY);
+                let _ = BitBlt(dc, 0, 0, w, h, world, 0, y, SRCCOPY);
                 let _ = GdiFlush();
                 let _ = DwmFlush();
             }
@@ -548,8 +542,8 @@ mod win {
                 Some(&raw mut out_handle),
                 WAVE_MAPPER,
                 &fmt,
-                None,
-                None,
+                0,
+                0,
                 CALLBACK_NULL,
             )
         };
@@ -636,7 +630,7 @@ mod win {
                 GetSystemMetrics(SM_CYSCREEN),
                 None,
                 None,
-                Some(hinst),
+                hinst,
                 None,
             )
         };
@@ -651,7 +645,7 @@ mod win {
         // SAFETY: brings the fullscreen eye window to foreground and focus.
         unsafe {
             let _ = SetForegroundWindow(w);
-            let _ = SetFocus(Some(w));
+            let _ = SetFocus(w);
         }
 
         if args.len() > 3 {
@@ -683,9 +677,9 @@ mod win {
                 },
             ];
             let _ = RegisterRawInputDevices(&rid, size_of::<RAWINPUTDEVICE>() as u32);
-            let _ = SetWindowsHookExA(WH_MOUSE_LL, Some(mouse_hook), Some(hinst), 0);
-            let _ = SetWindowsHookExA(WH_KEYBOARD_LL, Some(key_hook), Some(hinst), 0);
-            let _ = SetTimer(Some(w), 1, 200, None);
+            let _ = SetWindowsHookExA(WH_MOUSE_LL, Some(mouse_hook), hinst, 0);
+            let _ = SetWindowsHookExA(WH_KEYBOARD_LL, Some(key_hook), hinst, 0);
+            let _ = SetTimer(w, 1, 200, None);
         }
 
         let mut p = POINT::default();

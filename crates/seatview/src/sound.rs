@@ -633,11 +633,16 @@ mod tests {
     fn sound_pipe_sddl_and_pcm_decoding_match_spec() {
         let sddl = unsafe { SOUND_PIPE_SDDL.to_string() }.unwrap();
         assert_eq!(sddl, "D:(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;OW)(A;;GRGW;;;IU)");
-        assert_eq!(SHAPE.wFormatTag, 3);
-        assert_eq!(SHAPE.nChannels, 2);
-        assert_eq!(SHAPE.nSamplesPerSec, 48_000);
-        assert_eq!(SHAPE.nBlockAlign, 8);
-        assert_eq!(SHAPE.wBitsPerSample, 32);
+        let format_tag = SHAPE.wFormatTag;
+        let channels = SHAPE.nChannels;
+        let samples_per_sec = SHAPE.nSamplesPerSec;
+        let block_align = SHAPE.nBlockAlign;
+        let bits_per_sample = SHAPE.wBitsPerSample;
+        assert_eq!(format_tag, 3);
+        assert_eq!(channels, 2);
+        assert_eq!(samples_per_sec, 48_000);
+        assert_eq!(block_align, 8);
+        assert_eq!(bits_per_sample, 32);
 
         let mut raw = Vec::new();
         raw.extend_from_slice(&0.5_f32.to_le_bytes());
