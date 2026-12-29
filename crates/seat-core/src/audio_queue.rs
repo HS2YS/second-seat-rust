@@ -271,12 +271,17 @@ mod tests {
     fn drift_trim_adjusts_after_hundred_beats() {
         let mut q = Queue::new();
         let need = 10 * MS;
-        // Start with spare + 4*MS reserve.
         q.put(&frames_of(need + INITIAL_SPARE, 1.0));
         let mut out = vec![0.0_f32; need * WAYS];
+        // Beat 1 starts playback with lowest = INITIAL_SPARE.
         q.take(&mut out, need);
+        for _ in 0..99 {
+            q.put(&frames_of(need, 1.0));
+            q.take(&mut out, need);
+        }
+        assert_eq!(q.trims(), 0);
 
-        // Feed need frames each beat while maintaining > spare + 2*MS in buffer.
+        // Next 100-beat window with reserve > spare + 2*MS sets step = +1.
         q.put(&frames_of(4 * MS, 1.0));
         for _ in 0..100 {
             q.put(&frames_of(need, 1.0));
@@ -284,11 +289,31 @@ mod tests {
         }
         assert_eq!(q.trims(), 0);
 
-        // Beat 101 should trim 1 frame (step == +1).
         q.put(&frames_of(need, 1.0));
         q.take(&mut out, need);
         assert_eq!(q.trims(), 1);
         assert_eq!(q.take_stats(), (0, 0, 1));
         assert_eq!(q.trims(), 0);
+
+        // Negative drift: window with reserve < spare / 2 sets step = -1.
+        let mut q_low = Queue::new();
+        q_low.put(&frames_of(need + INITIAL_SPARE, 1.0));
+        q_low.take(&mut out, need);
+        for _ in 0..99 {
+            q_low.put(&frames_of(need, 1.0));
+            q_low.take(&mut out, need);
+        }
+        q_low.put(&frames_of(need - 8 * MS, 1.0));
+        q_low.take(&mut out, need);
+        for _ in 0..99 {
+            q_low.put(&frames_of(need, 1.0));
+            q_low.take(&mut out, need);
+        }
+        assert_eq!(q_low.trims(), 0);
+
+        q_low.put(&frames_of(need, 1.0));
+        q_low.take(&mut out, need);
+        assert_eq!(q_low.trims(), 1);
+        assert_eq!(q_low.buffered_frames(), 4 * MS + 1);
     }
 }
