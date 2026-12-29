@@ -85,18 +85,22 @@ jobs:
       - name: Run workspace tests
         run: cargo test --workspace
 
-      - name: Build release binaries
-        run: cargo build --release -p seat -p seatview -p seateye -p seat-setup
+      - name: Run input test script
+        shell: cmd
+        run: tests\input.cmd
 
-      - name: Assemble dist and verify FreeRDP DLLs
+      - name: Run build.cmd
+        shell: cmd
+        run: build.cmd
+
+      - name: Verify FreeRDP DLLs and SecondSeatSetup.exe
         shell: pwsh
         run: |
-          if (Test-Path dist) { Remove-Item -Recurse -Force dist }
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item target\release\Seat.exe, target\release\seatview.exe, target\release\seateye.exe, target\release\Setup.exe dist\
-          Copy-Item freerdp\dist\bin\*.dll dist\
-          Copy-Item freerdp\ssl\bin\*.dll dist\
-          Copy-Item THIRD-PARTY.txt dist\
+          foreach ($file in @('dist\Seat.exe', 'dist\seatview.exe', 'dist\seateye.exe', 'dist\Setup.exe', 'dist\THIRD-PARTY.txt', 'SecondSeatSetup.exe')) {
+            if (-not (Test-Path $file)) {
+              throw "Expected build artifact missing: $file"
+            }
+          }
 
           Add-Type -Name N -Namespace W -MemberDefinition '[DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);'
           foreach ($dll in @('freerdp3.dll', 'freerdp-client3.dll', 'winpr3.dll')) {
@@ -108,13 +112,15 @@ jobs:
             }
           }
 
-      - name: Build SecondSeatSetup.exe with embedded dist
-        shell: pwsh
-        run: |
-          cargo build --release -p seat-setup --features embed-dist
-          if ($LASTEXITCODE -ne 0) { throw "cargo build embed-dist failed" }
-          Copy-Item -Force target\release\Setup.exe SecondSeatSetup.exe
           $item = Get-Item SecondSeatSetup.exe
           if ($item.Length -le 1MB) {
             throw "SecondSeatSetup.exe is unexpectedly small: $($item.Length) bytes"
           }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: second-seat-windows
+          path: |
+            SecondSeatSetup.exe
+            dist/

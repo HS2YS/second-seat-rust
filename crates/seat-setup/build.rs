@@ -6,43 +6,6 @@ use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
-const COMCTL_V6_DEPENDENCY: &str = concat!(
-    "  <dependency>\n",
-    "    <dependentAssembly>\n",
-    "      <assemblyIdentity type=\"win32\" ",
-    "name=\"Microsoft.Windows.Common-Controls\" ",
-    "version=\"6.0.0.0\" ",
-    "processorArchitecture=\"*\" ",
-    "publicKeyToken=\"6595b64144ccf1df\" ",
-    "language=\"*\"/>\n",
-    "    </dependentAssembly>\n",
-    "  </dependency>\n",
-);
-
-fn build_manifest_with_comctl(src_manifest: &Path, out_manifest: &Path) {
-    let raw = fs::read_to_string(src_manifest)
-        .unwrap_or_else(|e| panic!("failed to read {}: {e}", src_manifest.display()));
-    let content = if raw.contains("Microsoft.Windows.Common-Controls") {
-        raw
-    } else if let Some(idx) = raw.rfind("</assembly>") {
-        let mut out = String::with_capacity(raw.len() + COMCTL_V6_DEPENDENCY.len());
-        out.push_str(&raw[..idx]);
-        if !out.ends_with('\n') {
-            out.push('\n');
-        }
-        out.push_str(COMCTL_V6_DEPENDENCY);
-        out.push_str(&raw[idx..]);
-        out
-    } else {
-        panic!(
-            "invalid manifest XML in {}: missing </assembly>",
-            src_manifest.display()
-        );
-    };
-    fs::write(out_manifest, content)
-        .unwrap_or_else(|e| panic!("failed to write {}: {e}", out_manifest.display()));
-}
-
 fn pack_dist_zip(dist_dir: &Path, out_zip: &Path) {
     println!("cargo:rerun-if-changed={}", dist_dir.display());
     if !dist_dir.is_dir() {
@@ -84,23 +47,16 @@ fn pack_dist_zip(dist_dir: &Path, out_zip: &Path) {
 }
 
 fn main() {
-    println!("cargo:rerun-if-changed=../../src/seat.ico");
-    println!("cargo:rerun-if-changed=../../src/setup.manifest");
+    println!("cargo:rerun-if-changed=../../assets/seat.ico");
+    println!("cargo:rerun-if-changed=../../assets/setup.manifest");
     println!("cargo:rerun-if-env-changed=SEAT_DIST_DIR");
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR not set"));
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        let manifest_out = out_dir.join("setup.manifest");
-        build_manifest_with_comctl(Path::new("../../src/setup.manifest"), &manifest_out);
-
         let mut res = winresource::WindowsResource::new();
-        res.set_icon("../../src/seat.ico");
-        res.set_manifest_file(
-            manifest_out
-                .to_str()
-                .expect("OUT_DIR path is not valid UTF-8"),
-        );
+        res.set_icon("../../assets/seat.ico");
+        res.set_manifest_file("../../assets/setup.manifest");
         if let Err(err) = res.compile() {
             panic!("failed to compile Windows resources: {err}");
         }
