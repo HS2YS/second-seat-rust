@@ -1,21 +1,22 @@
 @echo off
 setlocal
-cd /d "%~dp0src"
-if not exist ..\dist mkdir ..\dist
-for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "vs=%%i"
-call "%vs%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
-cl /nologo /D_CRT_SECURE_NO_WARNINGS /W4 /EHsc /std:c++17 /O2 /MT /utf-8 /Fo%TEMP%\ /Fe..\dist\seatview.exe seatview.cpp seatsound.cpp windowsapp.lib ole32.lib avrt.lib user32.lib dxgi.lib d3d11.lib dxguid.lib winmm.lib advapi32.lib d3dcompiler.lib shlwapi.lib dwmapi.lib /link /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup || exit /b 1
-set rdp=%~dp0freerdp
-cl /nologo /LD /D_CRT_SECURE_NO_WARNINGS /W3 /wd4081 /EHsc /std:c++17 /O2 /MD /utf-8 /I"%rdp%\dist\include\freerdp3" /I"%rdp%\dist\include\winpr3" /I"%rdp%\ssl\include" /Fo%TEMP%\ /Fe..\dist\seatlink.dll seatlink.cpp /link /IMPLIB:%TEMP%\seatlink.lib /LIBPATH:"%rdp%\dist\lib" freerdp3.lib winpr3.lib freerdp-client3.lib winmm.lib || exit /b 1
-copy /y "%rdp%\dist\bin\*.dll" ..\dist >nul & copy /y "%rdp%\ssl\bin\*.dll" ..\dist >nul
-cl /nologo /D_CRT_SECURE_NO_WARNINGS /EHsc /std:c++17 /O2 /MT /utf-8 /Fo%TEMP%\ /Fe..\dist\seateye.exe seateye.cpp user32.lib gdi32.lib dwmapi.lib winmm.lib /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup || exit /b 1
-set csc=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe
-set opt=/nologo /nowarn:0649 /utf8output /codepage:65001 /platform:x64 /target:winexe /win32icon:seat.ico /r:System.Web.Extensions.dll /r:System.ServiceProcess.dll /r:System.Security.dll
-set seat=SeatTray.cs SeatService.cs SeatLink.cs SeatInput.cs SeatDoor.cs SeatPause.cs Session.cs UsbDevice.cs
-%csc% %opt% /out:..\dist\Seat.exe %seat% || exit /b 1
-copy /y ..\THIRD-PARTY.txt ..\dist >nul
-set setup=%opt% /main:Setup /win32manifest:setup.manifest /r:System.IO.Compression.dll /r:System.DirectoryServices.AccountManagement.dll SeatSetup.cs %seat%
-%csc% /out:..\dist\Setup.exe %setup% || exit /b 1
-%WINDIR%\System32\tar.exe -a -cf %TEMP%\seat-dist.zip -C ..\dist . || exit /b 1
-%csc% /out:..\SecondSeatSetup.exe /resource:%TEMP%\seat-dist.zip,dist %setup% || exit /b 1
+cd /d "%~dp0" || exit /b 1
+set "rdp=%~dp0freerdp"
+if not exist "%rdp%\dist\lib\freerdp3.lib" (
+    echo FreeRDP build not found in freerdp\dist. Run build-freerdp.cmd first.
+    exit /b 1
+)
+if not defined FREERDP_DIST set "FREERDP_DIST=%rdp%\dist"
+cargo build --release -p seat -p seatview -p seateye -p seat-setup || exit /b 1
+if exist dist rmdir /s /q dist
+mkdir dist || exit /b 1
+copy /y target\release\Seat.exe dist\ >nul || exit /b 1
+copy /y target\release\seatview.exe dist\ >nul || exit /b 1
+copy /y target\release\seateye.exe dist\ >nul || exit /b 1
+copy /y target\release\Setup.exe dist\ >nul || exit /b 1
+copy /y "%rdp%\dist\bin\*.dll" dist\ >nul || exit /b 1
+copy /y "%rdp%\ssl\bin\*.dll" dist\ >nul || exit /b 1
+copy /y THIRD-PARTY.txt dist\ >nul || exit /b 1
+cargo build --release -p seat-setup --features embed-dist || exit /b 1
+copy /y target\release\Setup.exe SecondSeatSetup.exe >nul || exit /b 1
 echo BUILT

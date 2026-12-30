@@ -33,12 +33,16 @@ asks the same questions in a window and finds the mouse and the keyboard by itse
 
 ## 1. Tools
 
-Goal: a C++ compiler, CMake, Ninja, git.
+Goal: Rust toolchain (stable, `x86_64-pc-windows-msvc`), LLVM (`libclang.dll` for `freerdp-sys` bindgen), Visual Studio Build Tools (MSVC linker, CMake, Ninja), git.
 
-Check: `vswhere.exe -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`
-(in `%ProgramFiles(x86)%\Microsoft Visual Studio\Installer`) prints a folder.
-Missing: install Visual Studio Build Tools with the "Desktop development with C++" workload, for example through winget. It brings CMake
-and Ninja. The C# part needs nothing: it uses the compiler inside Windows (`Microsoft.NET\Framework64\v4.0.30319\csc.exe`).
+Check:
+- `cargo --version` and `rustc --version` print the installed Rust toolchain (`rust-toolchain.toml` selects `stable`).
+- `C:\Program Files\LLVM\bin\libclang.dll` exists (or `LIBCLANG_PATH` points to its folder).
+- `vswhere.exe -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`
+  (in `%ProgramFiles(x86)%\Microsoft Visual Studio\Installer`) prints a folder.
+
+Missing: install Rust via `rustup`, install LLVM (`winget install LLVM.LLVM` or `choco install llvm`), and install Visual Studio Build Tools
+with the "Desktop development with C++" workload (brings the MSVC linker, CMake, and Ninja needed by `build-freerdp.cmd` and Rust MSVC builds).
 
 ## 2. FreeRDP
 
@@ -60,14 +64,15 @@ Goes wrong: CMake cannot find OpenSSL or zlib (look at the layout of `ssl`), or 
 
 ## 3. Build
 
-Run `.\build.cmd`. It ends with `BUILT`. Goal: `dist` with `Seat.exe`, `seatview.exe`, `seateye.exe`, `seatlink.dll` and the libraries,
-and `SecondSeatSetup.exe`, which carries all of `dist` inside.
+Run `.\build.cmd`. It ends with `BUILT`. Goal: `dist` with `Seat.exe`, `seatview.exe`, `seateye.exe`, `Setup.exe`, `THIRD-PARTY.txt`,
+and the FreeRDP/OpenSSL/zlib libraries (`Seat.exe` links FreeRDP 3.x directly via Rust FFI without `seatlink.dll`), and
+`SecondSeatSetup.exe`, which carries all of `dist` inside.
 
-Check that `seatlink.dll` finds everything it needs. `0` means a DLL is missing in `dist`, usually zlib or OpenSSL under another name:
+Check that `freerdp3.dll` (and `freerdp-client3.dll`, `winpr3.dll`) finds everything it needs. `0` means a DLL is missing in `dist`, usually zlib or OpenSSL under another name:
 
 ```powershell
 Add-Type -Name N -Namespace W -MemberDefinition '[DllImport("kernel32", CharSet = CharSet.Unicode)] public static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);'
-[W.N]::LoadLibraryEx("$PWD\dist\seatlink.dll", [IntPtr]::Zero, 8)
+[W.N]::LoadLibraryEx("$PWD\dist\freerdp3.dll", [IntPtr]::Zero, 8)
 ```
 
 ## 4. The second account
@@ -146,17 +151,17 @@ Stuck, or fixed something others will hit too? Open an issue or a pull request a
 
 ## Working on the code
 
-| File | What it does |
+| Path | What it does |
 |---|---|
-| `SeatService.cs` | The service: the whole open and close sequence, restore after a crash, watching the parts |
-| `SeatLink.cs`, `seatlink.cpp` | A process in the first session that connects to the child session through FreeRDP |
-| `SeatInput.cs`, `UsbDevice.cs` | Mouse and keyboard: switching to WinUSB and back, HID reports to RDP input |
-| `seatview.cpp` | `send` and `show`: the picture. `apart` and `back`: the monitor layout |
-| `seatsound.cpp` | `hear` and `speak`: the sound |
-| `Session.cs` | Starting processes in other sessions, child session calls |
-| `SeatDoor.cs`, `SeatTray.cs`, `SeatPause.cs` | The pipe between the service and the tray, the tray icon, the `hold` file |
-| `SeatSetup.cs` | The setup: the window, `/quiet`, `/remove` |
-| `seateye.cpp` | Test helper: records what arrives inside the seat |
-| `tests\input.cmd` | Checks how HID reports become keys and buttons. Needs neither the service nor a keyboard |
+| `crates/seat-core/src/*` | `SeatConfig`, atomic `changed.json`, pipe `Board`/`Phase`, logger, HID descriptor parser & keymap, audio `Queue`, EDID parser |
+| `crates/seat-win/src/*` | Win32 RAII handles, named pipes & SDDL/ACLs, child sessions, `CreateProcessAsUserW`, registry, DPAPI, ACLs, SCM |
+| `crates/seat-usb/src/*` | Mouse and keyboard: switching to WinUSB and back, WinUSB HID reader, key repeat, LEDs, presence/wake |
+| `crates/freerdp-sys/*`, `crates/seat-rdp/src/*` | Direct FreeRDP 3.x / WinPR 3 Rust FFI (`bindgen`) and child-session RDP client worker (`Seat.exe link`) |
+| `crates/seat/src/*` | `Seat.exe`: service (`service.rs`), pipe door (`door.rs`), tray icon (`tray.rs`), `hold` file watcher (`pause.rs`) |
+| `crates/seatview/src/*` | `seatview.exe`: `send` and `show` (D3D11/DXGI picture), `apart` and `back` (monitor layout), `hear` and `speak` (WASAPI sound) |
+| `crates/seateye/src/main.rs` | `seateye.exe`: test helper that records what arrives inside the seat |
+| `crates/seat-setup/src/*` | `Setup.exe` / `SecondSeatSetup.exe`: Win32 GUI, hardware discovery, account setup, install, `/quiet`, `/remove` |
+| `assets/seat.ico`, `assets/setup.manifest` | Application icon and UAC / Per-Monitor DPI v2 / Common Controls v6 manifest |
+| `tests/input.cmd`, `crates/seat-core/tests/input_tests.rs` | Checks how HID reports become keys and buttons. Needs neither the service nor a keyboard |
 
 Whatever the program changes in Windows goes into `changed.json` **before** it is changed. That is what makes it safe to crash. Keep it that way.
