@@ -346,7 +346,7 @@ mod win_ui {
     }
 
     fn load_app_icon(hinst: HINSTANCE) -> HICON {
-        // SAFETY: loads embedded icon resource ID 1 (`src/seat.ico`).
+        // SAFETY: loads embedded icon resource ID 1 (`assets/seat.ico`).
         if let Ok(handle) = unsafe {
             LoadImageW(
                 hinst,

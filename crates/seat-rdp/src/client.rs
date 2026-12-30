@@ -55,6 +55,7 @@ static ACTIVE_SESSION: Mutex<Option<Arc<SessionShared>>> = Mutex::new(None);
 struct SessionShared {
     logger: Mutex<Option<Logger>>,
     sending: Mutex<()>,
+    gdi: Mutex<()>,
     live: AtomicBool,
     slowest_us: AtomicI64,
     ack_value: AtomicI32,
@@ -76,6 +77,7 @@ impl SessionShared {
         Self {
             logger: Mutex::new(None),
             sending: Mutex::new(()),
+            gdi: Mutex::new(()),
             live: AtomicBool::new(false),
             slowest_us: AtomicI64::new(0),
             ack_value: AtomicI32::new(1),
@@ -152,13 +154,19 @@ impl FreeRdpSession {
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = None;
 
+        let _send_guard = self
+            .shared
+            .sending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _gdi_guard = self.shared.gdi.lock().unwrap_or_else(|e| e.into_inner());
         let ctx = self
             .shared
             .raw_ctx
             .swap(std::ptr::null_mut(), Ordering::AcqRel);
         if !ctx.is_null() {
-            // SAFETY: `ctx` was allocated by `freerdp_client_context_new` and `ledger_thread`
-            // has been joined.
+            // SAFETY: `ctx` was allocated by `freerdp_client_context_new`, `ledger_thread`
+            // has been joined, and `sending`/`gdi` guards exclude concurrent FFI users.
             unsafe {
                 freerdp_client_context_free(ctx);
             }
@@ -172,15 +180,18 @@ impl FreeRdpSession {
         if !self.shared.live.load(Ordering::Acquire) {
             return 0;
         }
-        let ctx = self.shared.raw_ctx.load(Ordering::Acquire);
-        if ctx.is_null() {
-            return 0;
-        }
         let _guard = self
             .shared
             .sending
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        if !self.shared.live.load(Ordering::Acquire) {
+            return 0;
+        }
+        let ctx = self.shared.raw_ctx.load(Ordering::Acquire);
+        if ctx.is_null() {
+            return 0;
+        }
         let began = clock_us();
         let res = f(ctx);
         let took = clock_us().saturating_sub(began);
@@ -442,10 +453,6 @@ impl RdpSession for FreeRdpSession {
     }
 
     fn send_unicode(&self, text: &str) {
-        let ctx = self.shared.raw_ctx.load(Ordering::Acquire);
-        if ctx.is_null() {
-            return;
-        }
         let release = KBD_FLAGS_RELEASE as UINT16;
         for unit in text.encode_utf16() {
             for way in [0u16, release] {
@@ -454,7 +461,15 @@ impl RdpSession for FreeRdpSession {
                     .sending
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());
-                // SAFETY: `ctx` and `(*ctx).input` are valid during an open session.
+                if !self.shared.live.load(Ordering::Acquire) {
+                    return;
+                }
+                let ctx = self.shared.raw_ctx.load(Ordering::Acquire);
+                if ctx.is_null() {
+                    return;
+                }
+                // SAFETY: `ctx` and `(*ctx).input` are valid while `live` is true and
+                // `sending` serializes teardown in `stop_and_free_context`.
                 unsafe {
                     freerdp_input_send_unicode_keyboard_event((*ctx).input, way, unit);
                 }
@@ -463,6 +478,7 @@ impl RdpSession for FreeRdpSession {
     }
 
     fn save_bmp(&self, path: &Path) -> bool {
+        let gdi_guard = self.shared.gdi.lock().unwrap_or_else(|e| e.into_inner());
         if !self.shared.live.load(Ordering::Acquire)
             || !self.shared.see_enabled.load(Ordering::Acquire)
         {
@@ -472,7 +488,8 @@ impl RdpSession for FreeRdpSession {
         if ctx.is_null() {
             return false;
         }
-        // SAFETY: `ctx` is valid while `live` is true; `gdi` and `primary_buffer` are checked.
+        // SAFETY: `ctx` is valid while `live` is true; `gdi` lock prevents concurrent
+        // `gdi_resize` / `gdi_free` while reading `primary_buffer`.
         let (width, height, stride, buf_ptr) = unsafe {
             let g = (*ctx).gdi;
             if g.is_null() || (*g).primary_buffer.is_null() {
@@ -485,13 +502,15 @@ impl RdpSession for FreeRdpSession {
             return false;
         };
         // SAFETY: `primary_buffer` holds at least `stride * height` bytes for the GDI surface.
-        let pixels = unsafe { std::slice::from_raw_parts(buf_ptr, image_size) };
+        let pixels = unsafe { std::slice::from_raw_parts(buf_ptr, image_size) }.to_vec();
+        drop(gdi_guard);
+
         let Ok(mut file) = File::create(path) else {
             return false;
         };
         file.write_all(&file_hdr).is_ok()
             && file.write_all(&info_hdr).is_ok()
-            && file.write_all(pixels).is_ok()
+            && file.write_all(&pixels).is_ok()
     }
 
     fn set_lights_callback(&self, cb: LightsCallback) {
@@ -609,11 +628,20 @@ unsafe extern "C" fn post_connect(instance: *mut freerdp) -> FreerdpBool {
 }
 
 unsafe extern "C" fn post_disconnect(instance: *mut freerdp) {
-    if !instance.is_null() {
-        // SAFETY: `instance` is valid during `PostDisconnect`.
-        unsafe {
-            gdi_free(instance);
-        }
+    if instance.is_null() {
+        return;
+    }
+    let shared = active_shared();
+    let _gdi_guard = shared
+        .as_ref()
+        .map(|s| s.gdi.lock().unwrap_or_else(|e| e.into_inner()));
+    if let Some(s) = shared.as_ref() {
+        s.live.store(false, Ordering::Release);
+    }
+    // SAFETY: `instance` is valid during `PostDisconnect` and `gdi` lock serializes
+    // teardown against `save_bmp`.
+    unsafe {
+        gdi_free(instance);
     }
 }
 
@@ -634,7 +662,12 @@ unsafe extern "C" fn desktop_resize(ctx: *mut rdpContext) -> FreerdpBool {
     if ctx.is_null() {
         return 0;
     }
-    // SAFETY: `ctx` is valid during `DesktopResize` callback.
+    let shared = active_shared();
+    let _gdi_guard = shared
+        .as_ref()
+        .map(|s| s.gdi.lock().unwrap_or_else(|e| e.into_inner()));
+    // SAFETY: `ctx` is valid during `DesktopResize` callback and `gdi` lock serializes
+    // resize against `save_bmp`.
     unsafe {
         let width = freerdp_settings_get_uint32((*ctx).settings, FreeRDP_DesktopWidth);
         let height = freerdp_settings_get_uint32((*ctx).settings, FreeRDP_DesktopHeight);
