@@ -1,28 +1,33 @@
+use std::io::Write;
+use std::os::windows::io::FromRawHandle;
 use std::path::Path;
 
 use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::ERROR_SUCCESS;
+use windows::Win32::Foundation::{ERROR_SUCCESS, FALSE};
 use windows::Win32::Security::Authorization::{
-    ConvertStringSidToSidW, GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW,
-    ACCESS_MODE, EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SET_ACCESS, SE_FILE_OBJECT,
-    TRUSTEE_IS_SID, TRUSTEE_IS_USER, TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_TYPE, TRUSTEE_W,
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
+    GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW, ACCESS_MODE, EXPLICIT_ACCESS_W,
+    GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SDDL_REVISION_1, SET_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID,
+    TRUSTEE_IS_USER, TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_TYPE, TRUSTEE_W,
 };
 use windows::Win32::Security::{
     CreateWellKnownSid, WinBuiltinAdministratorsSid, WinBuiltinUsersSid, WinLocalSystemSid,
     WinNetworkServiceSid, ACE_FLAGS, ACL, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION,
     OBJECT_INHERIT_ACE, OBJECT_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
-    PSECURITY_DESCRIPTOR, PSID, WELL_KNOWN_SID_TYPE,
+    PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, WELL_KNOWN_SID_TYPE,
 };
 use windows::Win32::Storage::FileSystem::{
-    DELETE, FILE_ALL_ACCESS, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+    CreateFileW, CREATE_NEW, DELETE, FILE_ALL_ACCESS, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_EXECUTE,
+    FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_MODE,
 };
 
-use crate::handle::{LocalAllocGuard, SecDescGuard, SidGuard};
+use crate::handle::{LocalAllocGuard, OwnedHandle, SecDescGuard, SidGuard};
 use crate::{to_wide, to_wide_os, WinError};
 
 const FILE_MODIFY_RIGHTS: u32 =
     FILE_GENERIC_READ.0 | FILE_GENERIC_WRITE.0 | FILE_GENERIC_EXECUTE.0 | DELETE.0;
 const FILE_RX_RIGHTS: u32 = FILE_GENERIC_READ.0 | FILE_GENERIC_EXECUTE.0;
+const SECRET_FILE_SDDL: &str = "D:P(A;;FA;;;SY)(A;;FA;;;BA)";
 
 #[repr(C)]
 struct SidBuf([u64; 16]);
@@ -203,6 +208,66 @@ pub fn allow_network_service_modify(path: &Path) -> Result<(), WinError> {
         TRUSTEE_IS_WELL_KNOWN_GROUP,
     )];
     set_dacl(path, &entries, true, DACL_SECURITY_INFORMATION)
+}
+
+/// Atomically creates `path` with a protected DACL granting FullControl only to SYSTEM and
+/// Administrators, then writes `data`. Fails if `path` already exists.
+pub fn write_secret_file(path: &Path, data: &[u8]) -> Result<(), WinError> {
+    let path_w = to_wide_os(path.as_os_str());
+    let sddl_w = to_wide(SECRET_FILE_SDDL);
+
+    let mut sd = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: `sddl_w` is NUL-terminated; `sd` is freed via `SecDescGuard`.
+    unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            PCWSTR(sddl_w.as_ptr()),
+            SDDL_REVISION_1,
+            &mut sd,
+            None,
+        )
+        .map_err(|e| WinError::api("ConvertStringSecurityDescriptorToSecurityDescriptorW", e))?;
+    }
+    // SAFETY: `sd` was allocated by `ConvertStringSecurityDescriptorToSecurityDescriptorW`.
+    let _sd_guard = unsafe { SecDescGuard::from_raw(sd) }
+        .ok_or_else(|| WinError::msg("Failed to allocate secret file security descriptor"))?;
+
+    let sa = SECURITY_ATTRIBUTES {
+        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: sd.0,
+        bInheritHandle: FALSE,
+    };
+
+    // SAFETY: `path_w` is NUL-terminated and `sa.lpSecurityDescriptor` stays valid for the call.
+    // `CREATE_NEW` ensures the protected DACL is attached before any handle can be opened on
+    // `path`, and `FILE_SHARE_MODE(0)` denies concurrent access while writing.
+    let raw = unsafe {
+        CreateFileW(
+            PCWSTR(path_w.as_ptr()),
+            FILE_GENERIC_WRITE.0,
+            FILE_SHARE_MODE(0),
+            Some(&sa),
+            CREATE_NEW,
+            FILE_ATTRIBUTE_NORMAL,
+            None,
+        )
+    }
+    .map_err(|e| WinError::api(format!("CreateFileW({})", path.display()), e))?;
+    // SAFETY: `raw` is an owned file handle returned by `CreateFileW`.
+    let owned = unsafe { OwnedHandle::from_raw(raw) }.ok_or_else(|| {
+        WinError::msg(format!(
+            "CreateFileW({}) returned invalid handle",
+            path.display()
+        ))
+    })?;
+
+    // SAFETY: `owned` is a valid exclusive file handle; transfer ownership to `std::fs::File`.
+    let mut file = unsafe { std::fs::File::from_raw_handle(owned.into_raw().0) };
+    if let Err(err) = file.write_all(data) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(WinError::Io(err));
+    }
+    Ok(())
 }
 
 /// Sets a protected DACL on `path` granting FullControl only to SYSTEM and Administrators.

@@ -4,7 +4,14 @@ The program folder also holds:
 - FreeRDP and WinPR (freerdp3.dll, freerdp-client3.dll, winpr3.dll), www.freerdp.com, Apache License 2.0, with the changes from freerdp.patch
 - OpenSSL (libssl, libcrypto), www.openssl.org, Apache License 2.0
 - zlib and zlib-ng (zlib*.dll), zlib.net and github.com/zlib-ng/zlib-ng, zlib license
-- Microsoft Visual C++ runtime (msvcp140*, vcruntime140*, concrt140)
+
+The compiled Rust binaries incorporate the following Rust crates (and build-time tools):
+- windows (github.com/microsoft/windows-rs), MIT OR Apache-2.0
+- serde and serde_json (serde.rs), MIT OR Apache-2.0
+- thiserror (github.com/dtolnay/thiserror), MIT OR Apache-2.0
+- zip (github.com/zip-rs/zip2), MIT
+- bindgen (github.com/rust-lang/rust-bindgen), BSD-3-Clause (build-time)
+- winresource (github.com/mxre/winresource), MIT (build-time)
 
 
                                  Apache License
