@@ -14,7 +14,7 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
     SetupDiOpenDevRegKey, SetupDiSetDeviceInstallParamsW, SetupDiSetDeviceRegistryPropertyW,
     DICS_FLAG_GLOBAL, DIGCF_ALLCLASSES, DIGCF_DEVICEINTERFACE, DIGCF_PRESENT,
     DIINSTALLDEVICE_FLAGS, DIREG_DEV, DI_ENUMSINGLEINF, DI_FLAGSEX_ALLOWEXCLUDEDDRVS, HDEVINFO,
-    SPDIT_COMPATDRIVER, SPDRP_CLASSGUID, SP_DEVICE_INTERFACE_DATA,
+    SPDIT_CLASSDRIVER, SPDRP_CLASSGUID, SP_DEVICE_INTERFACE_DATA,
     SP_DEVICE_INTERFACE_DETAIL_DATA_W, SP_DEVINFO_DATA, SP_DEVINSTALL_PARAMS_W,
     SP_DRVINFO_DATA_V2_W, SP_DRVINFO_DETAIL_DATA_W,
 };
@@ -286,7 +286,7 @@ fn choose_winusb_driver(
     unsafe { SetupDiSetDeviceInstallParamsW(set, Some(&raw const *node), &params) }
         .map_err(|e| UsbError::api("single inf", e))?;
     // SAFETY: `set` and `node` are valid.
-    unsafe { SetupDiBuildDriverInfoList(set, Some(&raw mut *node), SPDIT_COMPATDRIVER) }
+    unsafe { SetupDiBuildDriverInfoList(set, Some(&raw mut *node), SPDIT_CLASSDRIVER) }
         .map_err(|e| UsbError::api("driver list", e))?;
 
     let mut index = 0u32;
@@ -300,7 +300,7 @@ fn choose_winusb_driver(
             SetupDiEnumDriverInfoW(
                 set,
                 Some(&raw const *node),
-                SPDIT_COMPATDRIVER,
+                SPDIT_CLASSDRIVER,
                 index,
                 &mut driver,
             )
