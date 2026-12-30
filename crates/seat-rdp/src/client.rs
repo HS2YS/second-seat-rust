@@ -1217,7 +1217,10 @@ mod tests {
             };
             guard.armed = false;
         }
-        assert!(Arc::ptr_eq(slot.lock().unwrap().as_ref().unwrap(), &session));
+        assert!(Arc::ptr_eq(
+            slot.lock().unwrap().as_ref().unwrap(),
+            &session
+        ));
     }
 
     #[test]
