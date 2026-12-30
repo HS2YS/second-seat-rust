@@ -46,14 +46,14 @@ fn pipe_full_name(name: &str) -> String {
     }
 }
 
-pub fn create_named_pipe(
+fn create_named_pipe_with_sddl(
     name: &str,
-    owner_sid: &str,
+    sddl: &str,
     first_instance: bool,
 ) -> Result<OwnedHandle, WinError> {
     let pipe_path = pipe_full_name(name);
     let pipe_w = to_wide(&pipe_path);
-    let sddl_w = to_wide(&pipe_security_sddl(owner_sid));
+    let sddl_w = to_wide(sddl);
 
     let mut sd = PSECURITY_DESCRIPTOR::default();
     // SAFETY: `sddl_w` is NUL-terminated; `sd` is freed via `SecDescGuard`.
@@ -98,6 +98,14 @@ pub fn create_named_pipe(
     // SAFETY: `raw` is an owned pipe handle or `INVALID_HANDLE_VALUE`.
     unsafe { OwnedHandle::from_raw(raw) }
         .ok_or_else(|| WinError::last(format!("CreateNamedPipeW({pipe_path})")))
+}
+
+pub fn create_named_pipe(
+    name: &str,
+    owner_sid: &str,
+    first_instance: bool,
+) -> Result<OwnedHandle, WinError> {
+    create_named_pipe_with_sddl(name, &pipe_security_sddl(owner_sid), first_instance)
 }
 
 fn create_manual_event() -> Result<OwnedHandle, WinError> {
@@ -387,10 +395,14 @@ mod tests {
         let sid = current_process_user_sid().expect("current_process_user_sid");
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let pipe_name = format!("seat-win-multi-{}-{n}", std::process::id());
+        // Production SDDL grants FILE_CREATE_PIPE_INSTANCE only to SYSTEM; grant GA to the
+        // test user here so we verify the nMaxInstances contract rather than the owner DACL.
+        let sddl = format!("D:(A;;GA;;;{sid})");
 
-        let first = create_named_pipe(&pipe_name, &sid, true).expect("first instance");
-        assert!(create_named_pipe(&pipe_name, &sid, true).is_err());
-        let second = create_named_pipe(&pipe_name, &sid, false).expect("second instance");
+        let first = create_named_pipe_with_sddl(&pipe_name, &sddl, true).expect("first instance");
+        assert!(create_named_pipe_with_sddl(&pipe_name, &sddl, true).is_err());
+        let second =
+            create_named_pipe_with_sddl(&pipe_name, &sddl, false).expect("second instance");
         drop((second, first));
     }
 
