@@ -3,8 +3,8 @@ use std::fs::File;
 use std::io::Write;
 use std::mem::size_of;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU16, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU16, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 
 use freerdp_sys::{
@@ -52,37 +52,188 @@ type LightsCallback = Box<dyn Fn(u16) + Send + Sync>;
 
 static ACTIVE_SESSION: Mutex<Option<Arc<SessionShared>>> = Mutex::new(None);
 
+struct ContextState {
+    ctx: *mut rdpContext,
+    active_ops: usize,
+    opening: bool,
+    running: bool,
+    closing: bool,
+    live: bool,
+}
+
+struct ContextLifecycle {
+    state: Mutex<ContextState>,
+    changed: Condvar,
+}
+
+// SAFETY: Access to `ctx` is synchronized by `state` and `changed`: teardown waits until
+// `active_ops == 0` and `!running`, and no new operation can acquire `ctx` while `closing`.
+unsafe impl Send for ContextLifecycle {}
+// SAFETY: All interior state is guarded by `Mutex<ContextState>`.
+unsafe impl Sync for ContextLifecycle {}
+
+impl ContextLifecycle {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(ContextState {
+                ctx: std::ptr::null_mut(),
+                active_ops: 0,
+                opening: false,
+                running: false,
+                closing: false,
+                live: false,
+            }),
+            changed: Condvar::new(),
+        }
+    }
+
+    fn try_begin_open(&self) -> Option<OpenGuard<'_>> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.opening || state.running || state.closing {
+            return None;
+        }
+        state.opening = true;
+        Some(OpenGuard { lifecycle: self })
+    }
+
+    fn try_begin_run(&self) -> Option<RunGuard<'_>> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.opening || state.running || state.closing || !state.live || state.ctx.is_null() {
+            return None;
+        }
+        state.running = true;
+        Some(RunGuard {
+            lifecycle: self,
+            ctx: state.ctx,
+        })
+    }
+
+    fn try_acquire_live(&self) -> Option<ContextGuard<'_>> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if !state.live || state.opening || state.closing || state.ctx.is_null() {
+            return None;
+        }
+        state.active_ops += 1;
+        Some(ContextGuard {
+            lifecycle: self,
+            ctx: state.ctx,
+        })
+    }
+
+    fn try_acquire_active(&self) -> Option<ContextGuard<'_>> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.closing || state.ctx.is_null() {
+            return None;
+        }
+        state.active_ops += 1;
+        Some(ContextGuard {
+            lifecycle: self,
+            ctx: state.ctx,
+        })
+    }
+
+    fn callback_ctx(&self) -> *mut rdpContext {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.closing {
+            std::ptr::null_mut()
+        } else {
+            state.ctx
+        }
+    }
+
+    fn begin_close(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.closing = true;
+        state.live = false;
+    }
+
+    fn wait_and_take_for_free(&self) -> *mut rdpContext {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        while state.active_ops > 0 || state.running {
+            state = self.changed.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+        let ctx = std::mem::replace(&mut state.ctx, std::ptr::null_mut());
+        state.closing = false;
+        self.changed.notify_all();
+        ctx
+    }
+
+    fn set_ctx(&self, ctx: *mut rdpContext) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.ctx = ctx;
+    }
+
+    fn set_live(&self, live: bool) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.live = live;
+    }
+}
+
+struct OpenGuard<'a> {
+    lifecycle: &'a ContextLifecycle,
+}
+
+impl Drop for OpenGuard<'_> {
+    fn drop(&mut self) {
+        let mut state = self.lifecycle.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.opening = false;
+        state.closing = false;
+        self.lifecycle.changed.notify_all();
+    }
+}
+
+struct RunGuard<'a> {
+    lifecycle: &'a ContextLifecycle,
+    ctx: *mut rdpContext,
+}
+
+impl Drop for RunGuard<'_> {
+    fn drop(&mut self) {
+        let mut state = self.lifecycle.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.running = false;
+        state.live = false;
+        self.lifecycle.changed.notify_all();
+    }
+}
+
+struct ContextGuard<'a> {
+    lifecycle: &'a ContextLifecycle,
+    ctx: *mut rdpContext,
+}
+
+impl Drop for ContextGuard<'_> {
+    fn drop(&mut self) {
+        let mut state = self.lifecycle.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.active_ops -= 1;
+        if state.active_ops == 0 {
+            self.lifecycle.changed.notify_all();
+        }
+    }
+}
+
 struct SessionShared {
     logger: Mutex<Option<Logger>>,
     sending: Mutex<()>,
-    live: AtomicBool,
     slowest_us: AtomicI64,
     ack_value: AtomicI32,
     see_enabled: AtomicBool,
     lit: AtomicU16,
     lights: Mutex<Option<LightsCallback>>,
-    raw_ctx: AtomicPtr<rdpContext>,
+    lifecycle: ContextLifecycle,
     over_event: Mutex<Option<Arc<OwnedHandle>>>,
 }
-
-// SAFETY: `raw_ctx` points to a FreeRDP `rdpContext` whose lifetime is strictly bounded by
-// `FreeRdpSession` (cleaned up only after `ledger` and `run` finish and in `Drop`).
-unsafe impl Send for SessionShared {}
-// SAFETY: Concurrent access to `SessionShared` fields is synchronized via atomics and mutexes.
-unsafe impl Sync for SessionShared {}
 
 impl SessionShared {
     fn new() -> Self {
         Self {
             logger: Mutex::new(None),
             sending: Mutex::new(()),
-            live: AtomicBool::new(false),
             slowest_us: AtomicI64::new(0),
             ack_value: AtomicI32::new(1),
             see_enabled: AtomicBool::new(false),
             lit: AtomicU16::new(0),
             lights: Mutex::new(None),
-            raw_ctx: AtomicPtr::new(std::ptr::null_mut()),
+            lifecycle: ContextLifecycle::new(),
             over_event: Mutex::new(None),
         }
     }
@@ -136,7 +287,7 @@ impl FreeRdpSession {
     }
 
     fn stop_and_free_context(&self) {
-        self.shared.live.store(false, Ordering::Release);
+        self.shared.lifecycle.begin_close();
         self.signal_over();
         if let Some(handle) = self
             .ledger_thread
@@ -152,13 +303,11 @@ impl FreeRdpSession {
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = None;
 
-        let ctx = self
-            .shared
-            .raw_ctx
-            .swap(std::ptr::null_mut(), Ordering::AcqRel);
+        let ctx = self.shared.lifecycle.wait_and_take_for_free();
         if !ctx.is_null() {
-            // SAFETY: `ctx` was allocated by `freerdp_client_context_new` and `ledger_thread`
-            // has been joined.
+            // SAFETY: `ctx` was allocated by `freerdp_client_context_new`; `ledger_thread` has
+            // been joined, `closing` prevents new operations, and `wait_and_take_for_free` waited
+            // until `active_ops == 0` and `!running`.
             unsafe {
                 freerdp_client_context_free(ctx);
             }
@@ -169,20 +318,16 @@ impl FreeRdpSession {
     where
         F: FnOnce(*mut rdpContext) -> FreerdpBool,
     {
-        if !self.shared.live.load(Ordering::Acquire) {
+        let Some(guard) = self.shared.lifecycle.try_acquire_live() else {
             return 0;
-        }
-        let ctx = self.shared.raw_ctx.load(Ordering::Acquire);
-        if ctx.is_null() {
-            return 0;
-        }
-        let _guard = self
+        };
+        let _sending = self
             .shared
             .sending
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let began = clock_us();
-        let res = f(ctx);
+        let res = f(guard.ctx);
         let took = clock_us().saturating_sub(began);
         self.shared.slowest_us.fetch_max(took, Ordering::AcqRel);
         res
@@ -204,6 +349,10 @@ impl Drop for FreeRdpSession {
 
 impl RdpSession for FreeRdpSession {
     fn open(&self, params: &RdpOpenParams) -> Result<(), u32> {
+        let Some(_open_guard) = self.shared.lifecycle.try_begin_open() else {
+            return Err(1);
+        };
+
         let cfg = SeatConfig {
             tune: params.tune.clone(),
             ..SeatConfig::default()
@@ -252,7 +401,7 @@ impl RdpSession for FreeRdpSession {
         if ctx.is_null() {
             return Err(1);
         }
-        self.shared.raw_ctx.store(ctx, Ordering::Release);
+        self.shared.lifecycle.set_ctx(ctx);
 
         // SAFETY: `ctx` is a valid non-null `rdpContext*` returned by `freerdp_client_context_new`.
         let (settings, pub_sub, instance) =
@@ -351,7 +500,6 @@ impl RdpSession for FreeRdpSession {
             return Err(if err != 0 { err } else { 1 });
         }
 
-        self.shared.live.store(true, Ordering::Release);
         if let Ok(over) = create_manual_event() {
             let over = Arc::new(over);
             *self
@@ -365,20 +513,21 @@ impl RdpSession for FreeRdpSession {
                 *self.ledger_thread.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
             }
         }
+        self.shared.lifecycle.set_live(true);
 
         Ok(())
     }
 
     fn run(&self) {
-        let ctx = self.shared.raw_ctx.load(Ordering::Acquire);
-        if ctx.is_null() {
+        let Some(run_guard) = self.shared.lifecycle.try_begin_run() else {
             return;
-        }
+        };
+        let ctx = run_guard.ctx;
         let mut raw_handles: [freerdp_sys::HANDLE; 64] = [std::ptr::null_mut(); 64];
         let mut win_handles: [HANDLE; 64] = [HANDLE::default(); 64];
 
         loop {
-            // SAFETY: `ctx` remains valid for the lifetime of `run`.
+            // SAFETY: `ctx` remains valid while `run_guard` is held.
             if unsafe { freerdp_shall_disconnect_context(ctx) } != 0 {
                 break;
             }
@@ -396,15 +545,15 @@ impl RdpSession for FreeRdpSession {
             if wait == WAIT_FAILED {
                 break;
             }
-            // SAFETY: `ctx` is valid.
+            // SAFETY: `ctx` remains valid while `run_guard` is held.
             if unsafe { freerdp_check_event_handles(ctx) } == 0 {
                 break;
             }
         }
 
-        self.shared.live.store(false, Ordering::Release);
+        self.shared.lifecycle.set_live(false);
         self.signal_over();
-        // SAFETY: `ctx` is valid.
+        // SAFETY: `ctx` remains valid while `run_guard` is held.
         let (err, msg) = unsafe {
             let code = freerdp_get_last_error(ctx);
             let text = cstr_lossy(freerdp_get_last_error_string(code));
@@ -415,21 +564,21 @@ impl RdpSession for FreeRdpSession {
 
     fn send_rel_mouse(&self, flags: u16, x: i16, y: i16) -> i32 {
         self.timed_send(|ctx| {
-            // SAFETY: `ctx` and `(*ctx).input` are valid while `live` is true.
+            // SAFETY: `ctx` and `(*ctx).input` remain valid while `ContextGuard` is held.
             unsafe { freerdp_input_send_rel_mouse_event((*ctx).input, flags, x, y) }
         })
     }
 
     fn send_wheel(&self, flags: u16) -> i32 {
         self.timed_send(|ctx| {
-            // SAFETY: `ctx` and `(*ctx).input` are valid while `live` is true.
+            // SAFETY: `ctx` and `(*ctx).input` remain valid while `ContextGuard` is held.
             unsafe { freerdp_input_send_mouse_event((*ctx).input, flags, 0, 0) }
         })
     }
 
     fn send_key(&self, scan: u32, down: bool, repeat: bool) -> i32 {
         self.timed_send(|ctx| {
-            // SAFETY: `ctx` and `(*ctx).input` are valid while `live` is true.
+            // SAFETY: `ctx` and `(*ctx).input` remain valid while `ContextGuard` is held.
             unsafe {
                 freerdp_input_send_keyboard_event_ex(
                     (*ctx).input,
@@ -442,39 +591,36 @@ impl RdpSession for FreeRdpSession {
     }
 
     fn send_unicode(&self, text: &str) {
-        let ctx = self.shared.raw_ctx.load(Ordering::Acquire);
-        if ctx.is_null() {
+        let Some(guard) = self.shared.lifecycle.try_acquire_live() else {
             return;
-        }
+        };
         let release = KBD_FLAGS_RELEASE as UINT16;
         for unit in text.encode_utf16() {
             for way in [0u16, release] {
-                let _guard = self
+                let _sending = self
                     .shared
                     .sending
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());
-                // SAFETY: `ctx` and `(*ctx).input` are valid during an open session.
+                // SAFETY: `guard.ctx` and `(*guard.ctx).input` remain valid while `guard` is held.
                 unsafe {
-                    freerdp_input_send_unicode_keyboard_event((*ctx).input, way, unit);
+                    freerdp_input_send_unicode_keyboard_event((*guard.ctx).input, way, unit);
                 }
             }
         }
     }
 
     fn save_bmp(&self, path: &Path) -> bool {
-        if !self.shared.live.load(Ordering::Acquire)
-            || !self.shared.see_enabled.load(Ordering::Acquire)
-        {
+        if !self.shared.see_enabled.load(Ordering::Acquire) {
             return false;
         }
-        let ctx = self.shared.raw_ctx.load(Ordering::Acquire);
-        if ctx.is_null() {
+        let Some(guard) = self.shared.lifecycle.try_acquire_live() else {
             return false;
-        }
-        // SAFETY: `ctx` is valid while `live` is true; `gdi` and `primary_buffer` are checked.
+        };
+        // SAFETY: `guard.ctx` remains valid while `guard` is held; `gdi` and `primary_buffer`
+        // are checked before use.
         let (width, height, stride, buf_ptr) = unsafe {
-            let g = (*ctx).gdi;
+            let g = (*guard.ctx).gdi;
             if g.is_null() || (*g).primary_buffer.is_null() {
                 return false;
             }
@@ -511,15 +657,14 @@ fn ledger_loop(shared: &SessionShared, over: &OwnedHandle) {
         if wait != WAIT_TIMEOUT {
             break;
         }
-        let ctx = shared.raw_ctx.load(Ordering::Acquire);
-        if ctx.is_null() {
+        let Some(guard) = shared.lifecycle.try_acquire_active() else {
             break;
-        }
+        };
         let mut cur_in = 0u64;
         let mut cur_out = 0u64;
-        // SAFETY: `ctx` stays valid until `ledger_thread` joins before freeing `ctx`.
+        // SAFETY: `guard.ctx` remains valid while `guard` is held.
         unsafe {
-            let rdp = (*ctx).rdp;
+            let rdp = (*guard.ctx).rdp;
             if !rdp.is_null() {
                 freerdp_get_stats(
                     rdp,
@@ -530,6 +675,7 @@ fn ledger_loop(shared: &SessionShared, over: &OwnedHandle) {
                 );
             }
         }
+        drop(guard);
         let worst = shared.slowest_us.swap(0, Ordering::AcqRel);
         shared.note(&format!(
             "in {} KB out {} KB, slowest send {} us",
@@ -693,9 +839,11 @@ unsafe extern "C" fn on_channel_connected(
     }
     let pictures = interface.cast::<RdpgfxClientContext>();
     if shared.see_enabled.load(Ordering::Acquire) {
-        let ctx = shared.raw_ctx.load(Ordering::Acquire);
+        let ctx = shared.lifecycle.callback_ctx();
         if !ctx.is_null() {
-            // SAFETY: `ctx` and `pictures` are valid when `RDPGFX` connects.
+            // SAFETY: `on_channel_connected` runs synchronously within `open()` or `run()`,
+            // which keep `ctx` alive via `OpenGuard` or `RunGuard`, and `pictures` is provided
+            // by FreeRDP.
             unsafe {
                 gdi_graphics_pipeline_init((*ctx).gdi, pictures);
             }
@@ -826,6 +974,13 @@ fn create_manual_event() -> Result<OwnedHandle, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ptr::NonNull;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    fn fake_ctx() -> *mut rdpContext {
+        NonNull::<rdpContext>::dangling().as_ptr()
+    }
 
     #[test]
     fn bmp_headers_match_top_down_bgrx32() {
@@ -846,5 +1001,117 @@ mod tests {
         assert_eq!(bi_height, -1080);
         assert_eq!(bi_planes, 1);
         assert_eq!(bi_bits, 32);
+    }
+
+    #[test]
+    fn open_is_rejected_while_opening_running_or_closing() {
+        let lifecycle = ContextLifecycle::new();
+
+        {
+            let _open = lifecycle.try_begin_open().expect("first open");
+            assert!(lifecycle.try_begin_open().is_none());
+            assert!(lifecycle.try_begin_run().is_none());
+            assert!(lifecycle.try_acquire_live().is_none());
+        }
+
+        lifecycle.set_ctx(fake_ctx());
+        assert!(lifecycle.try_begin_run().is_none());
+        lifecycle.set_live(true);
+
+        {
+            let _run = lifecycle.try_begin_run().expect("run after open");
+            assert!(lifecycle.try_begin_open().is_none());
+            assert!(lifecycle.try_begin_run().is_none());
+            assert!(lifecycle.try_acquire_live().is_some());
+        }
+
+        assert!(lifecycle.try_begin_run().is_none());
+        assert!(lifecycle.try_acquire_live().is_none());
+
+        lifecycle.begin_close();
+        assert!(lifecycle.try_begin_open().is_none());
+        assert!(lifecycle.try_acquire_active().is_none());
+        assert!(lifecycle.callback_ctx().is_null());
+
+        assert_eq!(lifecycle.wait_and_take_for_free(), fake_ctx());
+        assert!(lifecycle.try_begin_open().is_some());
+    }
+
+    #[test]
+    fn open_guard_resets_opening_and_closing_on_drop() {
+        let lifecycle = ContextLifecycle::new();
+        {
+            let _open = lifecycle.try_begin_open().expect("open");
+            lifecycle.begin_close();
+            assert!(lifecycle.try_begin_open().is_none());
+        }
+        assert!(lifecycle.try_begin_open().is_some());
+    }
+
+    #[test]
+    fn teardown_waits_for_active_context_guard() {
+        let lifecycle = Arc::new(ContextLifecycle::new());
+        let expected = fake_ctx();
+        lifecycle.set_ctx(expected);
+        lifecycle.set_live(true);
+
+        let guard = lifecycle.try_acquire_live().expect("active op");
+        let (started_tx, started_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+
+        let closer = Arc::clone(&lifecycle);
+        let handle = thread::spawn(move || {
+            closer.begin_close();
+            started_tx.send(()).unwrap();
+            let freed = closer.wait_and_take_for_free();
+            done_tx.send(freed as usize).unwrap();
+        });
+
+        started_rx.recv().unwrap();
+        assert!(lifecycle.try_acquire_live().is_none());
+        assert!(lifecycle.try_acquire_active().is_none());
+        assert!(lifecycle.try_begin_open().is_none());
+        assert!(lifecycle.try_begin_run().is_none());
+        assert!(lifecycle.callback_ctx().is_null());
+        assert!(matches!(
+            done_rx.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+
+        drop(guard);
+        let freed = done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(freed, expected as usize);
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn teardown_waits_for_run_guard() {
+        let lifecycle = Arc::new(ContextLifecycle::new());
+        let expected = fake_ctx();
+        lifecycle.set_ctx(expected);
+        lifecycle.set_live(true);
+
+        let run_guard = lifecycle.try_begin_run().expect("run");
+        let (started_tx, started_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+
+        let closer = Arc::clone(&lifecycle);
+        let handle = thread::spawn(move || {
+            closer.begin_close();
+            started_tx.send(()).unwrap();
+            let freed = closer.wait_and_take_for_free();
+            done_tx.send(freed as usize).unwrap();
+        });
+
+        started_rx.recv().unwrap();
+        assert!(matches!(
+            done_rx.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+
+        drop(run_guard);
+        let freed = done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(freed, expected as usize);
+        handle.join().unwrap();
     }
 }
