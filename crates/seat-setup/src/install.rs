@@ -100,7 +100,7 @@ mod win_install {
     use seat_core::state::Changed;
     use seat_win::acl::{
         allow_network_service_modify, allow_sid_modify, allow_users_modify,
-        protect_dir_system_admins_users_rx, protect_secret_file,
+        protect_dir_system_admins_users_rx, write_secret_file,
     };
     use seat_win::handle::OwnedHandle;
     use seat_win::scm::stop_service_and_wait;
@@ -370,11 +370,9 @@ mod win_install {
     ) -> Result<(), String> {
         if !password.is_empty() {
             let secret = data.join("secret");
-            let _ = fs::remove_file(&secret);
             let cipher = dpapi::protect_machine(password.as_bytes()).map_err(|e| e.to_string())?;
-            fs::write(&secret, []).map_err(|e| e.to_string())?;
-            protect_secret_file(&secret).map_err(|e| e.to_string())?;
-            fs::write(&secret, cipher).map_err(|e| e.to_string())?;
+            let _ = fs::remove_file(&secret);
+            write_secret_file(&secret, &cipher).map_err(|e| e.to_string())?;
         }
         let settings_file = data.join("seat.json");
         fs::write(&settings_file, format_seat_json(settings)).map_err(|e| e.to_string())?;

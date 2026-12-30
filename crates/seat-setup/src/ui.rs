@@ -185,13 +185,33 @@ mod win_ui {
     }
 
     #[derive(Clone, Copy)]
-    enum CommandAction {
-        None,
-        Destroy(HWND),
-    }
+    struct SendHwnd(usize);
 
     #[derive(Clone, Copy)]
-    struct SendHwnd(usize);
+    struct LayoutSnapshot {
+        hwnd: HWND,
+        dpi: u32,
+        big_font: HFONT,
+        usual_font: HFONT,
+        header_hwnd: HWND,
+        monitor_lbl: HWND,
+        monitor_hwnd: HWND,
+        sound_lbl: HWND,
+        sound_hwnd: HWND,
+        mouse_lbl: HWND,
+        mouse_hwnd: HWND,
+        find_mouse_hwnd: HWND,
+        keyboard_lbl: HWND,
+        keyboard_hwnd: HWND,
+        find_keyboard_hwnd: HWND,
+        user_lbl: HWND,
+        user_hwnd: HWND,
+        password_lbl: HWND,
+        password_hwnd: HWND,
+        about_hwnd: HWND,
+        said_hwnd: HWND,
+        go_hwnd: HWND,
+    }
 
     trait IntoFontField<T> {
         fn into_font_field(self) -> T;
@@ -444,8 +464,14 @@ mod win_ui {
         }
     }
 
-    fn fill_combo(combo: HWND, choices: &mut Vec<Choice>, chosen: Option<&str>) {
-        let selected_idx = if let Some(ch) = chosen {
+    fn combo_cursel(combo: HWND) -> Option<usize> {
+        // SAFETY: queries current combo box selection.
+        let idx = unsafe { SendMessageW(combo, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 };
+        usize::try_from(idx).ok()
+    }
+
+    fn compute_fill_combo(choices: &mut Vec<Choice>, chosen: Option<&str>) -> Option<usize> {
+        if let Some(ch) = chosen {
             if let Some(idx) = find_choice_index(choices, ch) {
                 Some(idx)
             } else {
@@ -456,12 +482,14 @@ mod win_ui {
             Some(0)
         } else {
             None
-        };
+        }
+    }
 
+    fn fill_combo_ui(combo: HWND, choices: &[Choice], selected_idx: Option<usize>) {
         // SAFETY: populates combo box strings and sets initial selection.
         unsafe {
             let _ = SendMessageW(combo, CB_RESETCONTENT, WPARAM(0), LPARAM(0));
-            for c in choices.iter() {
+            for c in choices {
                 let w = to_wide(&c.name);
                 let _ = SendMessageW(combo, CB_ADDSTRING, WPARAM(0), LPARAM(w.as_ptr() as isize));
             }
@@ -478,18 +506,35 @@ mod win_ui {
                 .map(str::to_string)
         }
 
-        fn remembered(&self) -> bool {
-            let user_text = get_text(self.user_hwnd);
-            knows_password() && self.was("user").as_deref() == Some(user_text.trim())
+        fn layout_snapshot(&self) -> LayoutSnapshot {
+            LayoutSnapshot {
+                hwnd: self.hwnd,
+                dpi: self.dpi,
+                big_font: self.big_font.0,
+                usual_font: self.usual_font.0,
+                header_hwnd: self.header_hwnd,
+                monitor_lbl: self.monitor_lbl,
+                monitor_hwnd: self.monitor_hwnd,
+                sound_lbl: self.sound_lbl,
+                sound_hwnd: self.sound_hwnd,
+                mouse_lbl: self.mouse_lbl,
+                mouse_hwnd: self.mouse_hwnd,
+                find_mouse_hwnd: self.find_mouse_hwnd,
+                keyboard_lbl: self.keyboard_lbl,
+                keyboard_hwnd: self.keyboard_hwnd,
+                find_keyboard_hwnd: self.find_keyboard_hwnd,
+                user_lbl: self.user_lbl,
+                user_hwnd: self.user_hwnd,
+                password_lbl: self.password_lbl,
+                password_hwnd: self.password_hwnd,
+                about_hwnd: self.about_hwnd,
+                said_hwnd: self.said_hwnd,
+                go_hwnd: self.go_hwnd,
+            }
         }
 
-        fn apply_fonts(&mut self, dpi: u32) {
-            self.dpi = dpi;
-            self.big_font.replace(create_segoe_font(15, dpi));
-            self.usual_font.replace(create_segoe_font(10, dpi));
-
-            set_font(self.header_hwnd, self.big_font.0);
-            for h in [
+        fn font_targets(&self) -> [HWND; 17] {
+            [
                 self.monitor_lbl,
                 self.monitor_hwnd,
                 self.sound_lbl,
@@ -507,171 +552,11 @@ mod win_ui {
                 self.about_hwnd,
                 self.said_hwnd,
                 self.go_hwnd,
-            ] {
-                set_font(h, self.usual_font.0);
-            }
+            ]
         }
 
-        fn relayout(&self, center: bool) {
-            let dpi = self.dpi;
-            let pad_x = scale_px(20, dpi);
-            let pad_y = scale_px(16, dpi);
-            let lbl_w = scale_px(140, dpi);
-            let ctrl_w = scale_px(400, dpi);
-            let btn_w = scale_px(74, dpi);
-            let gap = scale_px(10, dpi);
-            let row_h = scale_px(28, dpi);
-            let drop_h = scale_px(240, dpi);
-            let row_gap = scale_px(8, dpi);
-            let total_w = lbl_w + gap + ctrl_w;
-
-            let mut y = pad_y;
-            let header_text = get_text(self.header_hwnd);
-            let header_h = measure_text_height(self.hwnd, self.big_font.0, &header_text, total_w)
-                .max(scale_px(28, dpi));
-            move_ctrl(self.header_hwnd, pad_x, y, total_w, header_h);
-            y += header_h + scale_px(12, dpi);
-
-            let ctrl_x = pad_x + lbl_w + gap;
-            let find_w = btn_w;
-            let dev_w = ctrl_w - find_w - gap;
-
-            // Monitor
-            move_ctrl(self.monitor_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
-            move_ctrl(self.monitor_hwnd, ctrl_x, y, ctrl_w, drop_h);
-            y += row_h + row_gap;
-
-            // Sound
-            move_ctrl(self.sound_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
-            move_ctrl(self.sound_hwnd, ctrl_x, y, ctrl_w, drop_h);
-            y += row_h + row_gap;
-
-            // Mouse
-            move_ctrl(self.mouse_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
-            move_ctrl(self.mouse_hwnd, ctrl_x, y, dev_w, row_h);
-            move_ctrl(self.find_mouse_hwnd, ctrl_x + dev_w + gap, y, find_w, row_h);
-            y += row_h + row_gap;
-
-            // Keyboard
-            move_ctrl(self.keyboard_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
-            move_ctrl(self.keyboard_hwnd, ctrl_x, y, dev_w, row_h);
-            move_ctrl(
-                self.find_keyboard_hwnd,
-                ctrl_x + dev_w + gap,
-                y,
-                find_w,
-                row_h,
-            );
-            y += row_h + row_gap;
-
-            // Windows account
-            move_ctrl(self.user_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
-            move_ctrl(self.user_hwnd, ctrl_x, y, ctrl_w, drop_h);
-            y += row_h + row_gap;
-
-            // Password
-            move_ctrl(self.password_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
-            move_ctrl(self.password_hwnd, ctrl_x, y, ctrl_w, row_h);
-            y += row_h + scale_px(6, dpi);
-
-            // About
-            let about_text = get_text(self.about_hwnd);
-            let about_h = measure_text_height(self.hwnd, self.usual_font.0, &about_text, total_w)
-                .max(scale_px(20, dpi));
-            move_ctrl(self.about_hwnd, pad_x, y, total_w, about_h);
-            y += about_h + scale_px(8, dpi);
-
-            // Said (status / error)
-            let said_text = get_text(self.said_hwnd);
-            let said_h = if said_text.is_empty() {
-                scale_px(20, dpi)
-            } else {
-                measure_text_height(self.hwnd, self.usual_font.0, &said_text, total_w)
-                    .max(scale_px(20, dpi))
-            };
-            move_ctrl(self.said_hwnd, pad_x, y, total_w, said_h);
-            y += said_h + scale_px(10, dpi);
-
-            // Go button
-            let go_w = scale_px(96, dpi);
-            let go_h = scale_px(30, dpi);
-            move_ctrl(self.go_hwnd, pad_x + total_w - go_w, y, go_w, go_h);
-            y += go_h + pad_y;
-
-            let client_w = pad_x * 2 + total_w;
-            let client_h = y;
-
-            let mut win_rect = RECT::default();
-            let mut cli_rect = RECT::default();
-            // SAFETY: queries current window/client rects to preserve non-client border delta.
-            unsafe {
-                let _ = GetWindowRect(self.hwnd, &mut win_rect);
-                let _ = GetClientRect(self.hwnd, &mut cli_rect);
-            }
-            let frame_w = (win_rect.right - win_rect.left) - (cli_rect.right - cli_rect.left);
-            let frame_h = (win_rect.bottom - win_rect.top) - (cli_rect.bottom - cli_rect.top);
-            let full_w = client_w + frame_w.max(0);
-            let full_h = client_h + frame_h.max(0);
-
-            if center {
-                // SAFETY: centers window on primary screen.
-                let (sw, sh) =
-                    unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
-                let x = ((sw - full_w) / 2).max(0);
-                let y_pos = ((sh - full_h) / 2).max(0);
-                // SAFETY: resizes and centers window.
-                unsafe {
-                    let _ = SetWindowPos(
-                        self.hwnd,
-                        None,
-                        x,
-                        y_pos,
-                        full_w,
-                        full_h,
-                        SWP_NOZORDER | SWP_NOACTIVATE,
-                    );
-                }
-            } else {
-                // SAFETY: resizes window keeping current position.
-                unsafe {
-                    let _ = SetWindowPos(
-                        self.hwnd,
-                        None,
-                        0,
-                        0,
-                        full_w,
-                        full_h,
-                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-                    );
-                }
-            }
-        }
-
-        fn say(&mut self, text: &str, bad: bool) {
-            self.said_bad = bad;
-            set_text(self.said_hwnd, text);
-            self.relayout(false);
-            // SAFETY: invalidates status label so `WM_CTLCOLORSTATIC` applies new color.
-            unsafe {
-                let _ = InvalidateRect(self.said_hwnd, None, true);
-            }
-        }
-
-        fn explain(&self) {
-            let name = get_text(self.user_hwnd);
-            let was_user = self.was("user");
-            let msg = explain_text(
-                &name,
-                &self.users_list,
-                knows_password(),
-                was_user.as_deref(),
-            );
-            set_text(self.about_hwnd, &msg);
-            self.relayout(false);
-        }
-
-        fn set_enabled(&self, enabled: bool) {
-            for h in [
+        fn enabled_controls(&self) -> [HWND; 7] {
+            [
                 self.monitor_hwnd,
                 self.sound_hwnd,
                 self.find_mouse_hwnd,
@@ -679,353 +564,682 @@ mod win_ui {
                 self.user_hwnd,
                 self.password_hwnd,
                 self.go_hwnd,
-            ] {
-                // SAFETY: enables/disables child controls during background install.
-                unsafe {
-                    let _ = EnableWindow(h, enabled);
-                }
+            ]
+        }
+    }
+
+    fn apply_fonts_for_dpi(dpi: u32) {
+        let new_big = create_segoe_font(15, dpi);
+        let new_usual = create_segoe_font(10, dpi);
+        let swapped = UI.with(|cell| {
+            let mut guard = cell.borrow_mut();
+            let st = guard.as_mut()?;
+            st.dpi = dpi;
+            let old_big = std::mem::replace(&mut st.big_font, FontSlot(new_big));
+            let old_usual = std::mem::replace(&mut st.usual_font, FontSlot(new_usual));
+            Some((old_big, old_usual, st.header_hwnd, st.font_targets()))
+        });
+        if let Some((_old_big, _old_usual, header, targets)) = swapped {
+            set_font(header, new_big);
+            for h in targets {
+                set_font(h, new_usual);
+            }
+        } else {
+            drop(FontSlot(new_big));
+            drop(FontSlot(new_usual));
+        }
+    }
+
+    fn relayout_window(layout: LayoutSnapshot, center: bool) {
+        let dpi = layout.dpi;
+        let pad_x = scale_px(20, dpi);
+        let pad_y = scale_px(16, dpi);
+        let lbl_w = scale_px(140, dpi);
+        let ctrl_w = scale_px(400, dpi);
+        let btn_w = scale_px(74, dpi);
+        let gap = scale_px(10, dpi);
+        let row_h = scale_px(28, dpi);
+        let drop_h = scale_px(240, dpi);
+        let row_gap = scale_px(8, dpi);
+        let total_w = lbl_w + gap + ctrl_w;
+
+        let mut y = pad_y;
+        let header_text = get_text(layout.header_hwnd);
+        let header_h = measure_text_height(layout.hwnd, layout.big_font, &header_text, total_w)
+            .max(scale_px(28, dpi));
+        move_ctrl(layout.header_hwnd, pad_x, y, total_w, header_h);
+        y += header_h + scale_px(12, dpi);
+
+        let ctrl_x = pad_x + lbl_w + gap;
+        let find_w = btn_w;
+        let dev_w = ctrl_w - find_w - gap;
+
+        // Monitor
+        move_ctrl(layout.monitor_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
+        move_ctrl(layout.monitor_hwnd, ctrl_x, y, ctrl_w, drop_h);
+        y += row_h + row_gap;
+
+        // Sound
+        move_ctrl(layout.sound_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
+        move_ctrl(layout.sound_hwnd, ctrl_x, y, ctrl_w, drop_h);
+        y += row_h + row_gap;
+
+        // Mouse
+        move_ctrl(layout.mouse_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
+        move_ctrl(layout.mouse_hwnd, ctrl_x, y, dev_w, row_h);
+        move_ctrl(layout.find_mouse_hwnd, ctrl_x + dev_w + gap, y, find_w, row_h);
+        y += row_h + row_gap;
+
+        // Keyboard
+        move_ctrl(layout.keyboard_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
+        move_ctrl(layout.keyboard_hwnd, ctrl_x, y, dev_w, row_h);
+        move_ctrl(
+            layout.find_keyboard_hwnd,
+            ctrl_x + dev_w + gap,
+            y,
+            find_w,
+            row_h,
+        );
+        y += row_h + row_gap;
+
+        // Windows account
+        move_ctrl(layout.user_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
+        move_ctrl(layout.user_hwnd, ctrl_x, y, ctrl_w, drop_h);
+        y += row_h + row_gap;
+
+        // Password
+        move_ctrl(layout.password_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
+        move_ctrl(layout.password_hwnd, ctrl_x, y, ctrl_w, row_h);
+        y += row_h + scale_px(6, dpi);
+
+        // About
+        let about_text = get_text(layout.about_hwnd);
+        let about_h = measure_text_height(layout.hwnd, layout.usual_font, &about_text, total_w)
+            .max(scale_px(20, dpi));
+        move_ctrl(layout.about_hwnd, pad_x, y, total_w, about_h);
+        y += about_h + scale_px(8, dpi);
+
+        // Said (status / error)
+        let said_text = get_text(layout.said_hwnd);
+        let said_h = if said_text.is_empty() {
+            scale_px(20, dpi)
+        } else {
+            measure_text_height(layout.hwnd, layout.usual_font, &said_text, total_w)
+                .max(scale_px(20, dpi))
+        };
+        move_ctrl(layout.said_hwnd, pad_x, y, total_w, said_h);
+        y += said_h + scale_px(10, dpi);
+
+        // Go button
+        let go_w = scale_px(96, dpi);
+        let go_h = scale_px(30, dpi);
+        move_ctrl(layout.go_hwnd, pad_x + total_w - go_w, y, go_w, go_h);
+        y += go_h + pad_y;
+
+        let client_w = pad_x * 2 + total_w;
+        let client_h = y;
+
+        let mut win_rect = RECT::default();
+        let mut cli_rect = RECT::default();
+        // SAFETY: queries current window/client rects to preserve non-client border delta.
+        unsafe {
+            let _ = GetWindowRect(layout.hwnd, &mut win_rect);
+            let _ = GetClientRect(layout.hwnd, &mut cli_rect);
+        }
+        let frame_w = (win_rect.right - win_rect.left) - (cli_rect.right - cli_rect.left);
+        let frame_h = (win_rect.bottom - win_rect.top) - (cli_rect.bottom - cli_rect.top);
+        let full_w = client_w + frame_w.max(0);
+        let full_h = client_h + frame_h.max(0);
+
+        if center {
+            // SAFETY: centers window on primary screen.
+            let (sw, sh) =
+                unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+            let x = ((sw - full_w) / 2).max(0);
+            let y_pos = ((sh - full_h) / 2).max(0);
+            // SAFETY: resizes and centers window.
+            unsafe {
+                let _ = SetWindowPos(
+                    layout.hwnd,
+                    None,
+                    x,
+                    y_pos,
+                    full_w,
+                    full_h,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+        } else {
+            // SAFETY: resizes window keeping current position.
+            unsafe {
+                let _ = SetWindowPos(
+                    layout.hwnd,
+                    None,
+                    0,
+                    0,
+                    full_w,
+                    full_h,
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
             }
         }
+    }
 
-        fn selected_monitor(&self) -> Option<&Choice> {
-            // SAFETY: queries current monitor combo selection.
-            let idx =
-                unsafe { SendMessageW(self.monitor_hwnd, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 };
-            if idx < 0 {
-                None
+    fn apply_say(text: &str, bad: bool) {
+        let info = UI.with(|cell| {
+            let mut guard = cell.borrow_mut();
+            let st = guard.as_mut()?;
+            st.said_bad = bad;
+            Some((st.said_hwnd, st.layout_snapshot()))
+        });
+        let Some((said_hwnd, layout)) = info else {
+            return;
+        };
+        set_text(said_hwnd, text);
+        relayout_window(layout, false);
+        // SAFETY: invalidates status label so `WM_CTLCOLORSTATIC` applies new color.
+        unsafe {
+            let _ = InvalidateRect(said_hwnd, None, true);
+        }
+    }
+
+    fn apply_explain() {
+        let info = UI.with(|cell| {
+            let guard = cell.borrow();
+            let st = guard.as_ref()?;
+            Some((
+                st.user_hwnd,
+                st.about_hwnd,
+                st.users_list.clone(),
+                st.was("user"),
+                st.layout_snapshot(),
+            ))
+        });
+        let Some((user_hwnd, about_hwnd, users_list, was_user, layout)) = info else {
+            return;
+        };
+        let name = get_text(user_hwnd);
+        let msg = explain_text(&name, &users_list, knows_password(), was_user.as_deref());
+        set_text(about_hwnd, &msg);
+        relayout_window(layout, false);
+    }
+
+    fn set_controls_enabled(controls: [HWND; 7], enabled: bool) {
+        for h in controls {
+            // SAFETY: enables/disables child controls during background install.
+            unsafe {
+                let _ = EnableWindow(h, enabled);
+            }
+        }
+    }
+
+    fn refresh_monitors_ui(chosen: Option<&str>) {
+        let monitor_hwnd = UI.with(|cell| cell.borrow().as_ref().map(|st| st.monitor_hwnd));
+        let Some(monitor_hwnd) = monitor_hwnd else {
+            return;
+        };
+        let target = if let Some(ch) = chosen {
+            Some(ch.to_string())
+        } else {
+            let idx = combo_cursel(monitor_hwnd);
+            UI.with(|cell| {
+                cell.borrow().as_ref().and_then(|st| {
+                    idx.and_then(|i| st.monitors.get(i).map(|c| c.value.clone()))
+                })
+            })
+        };
+        let mut next = spare_monitors();
+        let sel = compute_fill_combo(&mut next, target.as_deref());
+        let stored = UI.with(|cell| {
+            if let Some(st) = cell.borrow_mut().as_mut() {
+                st.monitors = next.clone();
+                true
             } else {
-                self.monitors.get(idx as usize)
+                false
             }
+        });
+        if stored {
+            fill_combo_ui(monitor_hwnd, &next, sel);
         }
+    }
 
-        fn selected_sound(&self) -> Option<&Choice> {
-            // SAFETY: queries current sound combo selection.
-            let idx =
-                unsafe { SendMessageW(self.sound_hwnd, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 };
-            if idx < 0 {
-                None
+    fn refresh_sounds_ui(chosen: Option<&str>) {
+        let sound_hwnd = UI.with(|cell| cell.borrow().as_ref().map(|st| st.sound_hwnd));
+        let Some(sound_hwnd) = sound_hwnd else {
+            return;
+        };
+        let target = if let Some(ch) = chosen {
+            Some(ch.to_string())
+        } else {
+            let idx = combo_cursel(sound_hwnd);
+            UI.with(|cell| {
+                cell.borrow().as_ref().and_then(|st| {
+                    idx.and_then(|i| st.sounds_list.get(i).map(|c| c.value.clone()))
+                })
+            })
+        };
+        let mut next = sounds();
+        let sel = compute_fill_combo(&mut next, target.as_deref());
+        let stored = UI.with(|cell| {
+            if let Some(st) = cell.borrow_mut().as_mut() {
+                st.sounds_list = next.clone();
+                true
             } else {
-                self.sounds_list.get(idx as usize)
+                false
             }
+        });
+        if stored {
+            fill_combo_ui(sound_hwnd, &next, sel);
         }
+    }
 
-        fn refresh_monitors(&mut self, chosen: Option<&str>) {
-            let current = self.selected_monitor().map(|c| c.value.clone());
-            let target = chosen.map(str::to_string).or(current);
-            self.monitors = spare_monitors();
-            fill_combo(self.monitor_hwnd, &mut self.monitors, target.as_deref());
-        }
-
-        fn refresh_sounds(&mut self, chosen: Option<&str>) {
-            let current = self.selected_sound().map(|c| c.value.clone());
-            let target = chosen.map(str::to_string).or(current);
-            self.sounds_list = sounds();
-            fill_combo(self.sound_hwnd, &mut self.sounds_list, target.as_deref());
-        }
-
-        fn start_find(&mut self, target: FindTarget) {
-            self.wanted = Some(target);
-            self.moved = 0;
-            match target {
+    fn start_find_ui(target: FindTarget) {
+        let info = UI.with(|cell| {
+            let mut guard = cell.borrow_mut();
+            let st = guard.as_mut()?;
+            st.wanted = Some(target);
+            st.moved = 0;
+            let (label_hwnd, prompt) = match target {
                 FindTarget::Mouse => {
-                    self.mouse_id = None;
-                    set_text(self.mouse_hwnd, "waiting…");
-                    self.say(
+                    st.mouse_id = None;
+                    (
+                        st.mouse_hwnd,
                         "Now move the mouse of the second person, not the one you are holding.",
-                        false,
-                    );
+                    )
                 }
                 FindTarget::Keyboard => {
-                    self.keyboard_id = None;
-                    set_text(self.keyboard_hwnd, "waiting…");
-                    self.say(
+                    st.keyboard_id = None;
+                    (
+                        st.keyboard_hwnd,
                         "Now press any key on the keyboard of the second person.",
-                        false,
-                    );
+                    )
                 }
-            }
-            // SAFETY: moves keyboard focus off the Find button onto the main window.
-            unsafe {
-                let _ = SetFocus(self.hwnd);
-            }
+            };
+            Some((st.hwnd, label_hwnd, prompt))
+        });
+        let Some((hwnd, label_hwnd, prompt)) = info else {
+            return;
+        };
+        set_text(label_hwnd, "waiting…");
+        apply_say(prompt, false);
+        // SAFETY: moves keyboard focus off the Find button onto the main window.
+        unsafe {
+            let _ = SetFocus(hwnd);
+        }
+    }
+
+    fn handle_raw_input_ui(lparam: LPARAM) {
+        let mut raw = RAWINPUT::default();
+        let mut size = size_of::<RAWINPUT>() as u32;
+        let header_size = size_of::<RAWINPUTHEADER>() as u32;
+        // SAFETY: `lparam` carries a valid `HRAWINPUT` from `WM_INPUT`.
+        let got = unsafe {
+            GetRawInputData(
+                HRAWINPUT(lparam.0 as *mut c_void),
+                RID_INPUT,
+                Some((&raw mut raw).cast()),
+                &mut size,
+                header_size,
+            )
+        };
+        if got == u32::MAX || got <= header_size {
+            return;
+        }
+        let device = raw.header.hDevice;
+        if device.0.is_null() {
+            return;
         }
 
-        fn handle_raw_input(&mut self, lparam: LPARAM) {
-            let mut raw = RAWINPUT::default();
-            let mut size = size_of::<RAWINPUT>() as u32;
-            let header_size = size_of::<RAWINPUTHEADER>() as u32;
-            // SAFETY: `lparam` carries a valid `HRAWINPUT` from `WM_INPUT`.
-            let got = unsafe {
-                GetRawInputData(
-                    HRAWINPUT(lparam.0 as *mut c_void),
-                    RID_INPUT,
-                    Some((&raw mut raw).cast()),
-                    &mut size,
-                    header_size,
-                )
-            };
-            if got == u32::MAX || got <= header_size {
-                return;
-            }
-            let device = raw.header.hDevice;
-            if device.0.is_null() {
-                return;
+        let mouse_event = if raw.header.dwType == RIM_TYPEMOUSE.0 {
+            // SAFETY: `dwType == RIM_TYPEMOUSE` selects `raw.data.mouse`.
+            let mouse = unsafe { raw.data.mouse };
+            // SAFETY: `usButtonFlags` is a valid `u16` in `RAWMOUSE_0_0`.
+            let btn_flags = unsafe { mouse.Anonymous.Anonymous.usButtonFlags };
+            Some((btn_flags, mouse.lLastX, mouse.lLastY))
+        } else if raw.header.dwType == RIM_TYPEKEYBOARD.0 {
+            None
+        } else {
+            return;
+        };
+
+        let matched = UI.with(|cell| {
+            let mut guard = cell.borrow_mut();
+            let st = guard.as_mut()?;
+            if let Some((btn_flags, dx, dy)) = mouse_event {
+                if (btn_flags & 1) != 0 && st.wanted != Some(FindTarget::Mouse) {
+                    st.clicked = Some(device);
+                }
+                if st.wanted != Some(FindTarget::Mouse) || st.clicked == Some(device) {
+                    return None;
+                }
+                st.moved = st.moved.saturating_add(dx.abs()).saturating_add(dy.abs());
+                if st.moved < 40 {
+                    return None;
+                }
+            } else if st.wanted != Some(FindTarget::Keyboard) {
+                return None;
             }
 
-            if raw.header.dwType == RIM_TYPEMOUSE.0 {
-                // SAFETY: `dwType == RIM_TYPEMOUSE` selects `raw.data.mouse`.
-                let mouse = unsafe { raw.data.mouse };
-                // SAFETY: `usButtonFlags` is a valid `u16` in `RAWMOUSE_0_0`.
-                let btn_flags = unsafe { mouse.Anonymous.Anonymous.usButtonFlags };
-                if (btn_flags & 1) != 0 && self.wanted != Some(FindTarget::Mouse) {
-                    self.clicked = Some(device);
-                }
-                if self.wanted != Some(FindTarget::Mouse) || self.clicked == Some(device) {
-                    return;
-                }
-                self.moved = self
-                    .moved
-                    .saturating_add(mouse.lLastX.abs())
-                    .saturating_add(mouse.lLastY.abs());
-                if self.moved < 40 {
-                    return;
-                }
-            } else if raw.header.dwType == RIM_TYPEKEYBOARD.0 {
-                if self.wanted != Some(FindTarget::Keyboard) {
-                    return;
-                }
-            } else {
-                return;
-            }
-
-            let Some(target) = self.wanted.take() else {
-                return;
-            };
+            let target = st.wanted.take()?;
             let label_hwnd = match target {
-                FindTarget::Mouse => self.mouse_hwnd,
-                FindTarget::Keyboard => self.keyboard_hwnd,
+                FindTarget::Mouse => st.mouse_hwnd,
+                FindTarget::Keyboard => st.keyboard_hwnd,
             };
-            set_text(label_hwnd, "press Find");
+            Some((target, label_hwnd, st.clicked))
+        });
+        let Some((target, label_hwnd, clicked)) = matched else {
+            return;
+        };
 
-            let path = input_path(device);
-            let id = usb_id(&path);
-            let name = product_name(&path);
-            let count = id.as_deref().map_or(0, is_valid_usb_single_check_count);
-            let clicked_id = self.clicked.and_then(|c| usb_id(&input_path(c)));
+        set_text(label_hwnd, "press Find");
 
-            if let Some(ref dev_id) = id {
-                if count != 1 {
-                    self.say(
-                        &format!(
-                            "Windows sees {count} devices of this model ({dev_id}) \
-                             and cannot tell them apart. The second seat needs a different model."
-                        ),
-                        true,
-                    );
-                } else if clicked_id.as_deref() == Some(dev_id.as_str()) {
-                    self.say(
-                        "This device shares a USB receiver with your own mouse, \
-                         and the second seat takes the whole receiver.",
-                        true,
-                    );
-                } else {
-                    set_text(label_hwnd, &format_found_label(&name, dev_id));
-                    self.say("", false);
-                    match target {
-                        FindTarget::Mouse => self.mouse_id = Some(dev_id.clone()),
-                        FindTarget::Keyboard => self.keyboard_id = Some(dev_id.clone()),
-                    }
-                }
-            } else {
-                let what_name = if name.is_empty() {
-                    "This device"
-                } else {
-                    &name
-                };
-                self.say(
+        let path = input_path(device);
+        let id = usb_id(&path);
+        let name = product_name(&path);
+        let count = id.as_deref().map_or(0, is_valid_usb_single_check_count);
+        let clicked_id = clicked.and_then(|c| usb_id(&input_path(c)));
+
+        if let Some(ref dev_id) = id {
+            if count != 1 {
+                apply_say(
                     &format!(
-                        "{what_name} is not connected through USB. \
-                         Bluetooth does not work, a cable or a USB receiver does."
+                        "Windows sees {count} devices of this model ({dev_id}) \
+                         and cannot tell them apart. The second seat needs a different model."
                     ),
                     true,
                 );
+            } else if clicked_id.as_deref() == Some(dev_id.as_str()) {
+                apply_say(
+                    "This device shares a USB receiver with your own mouse, \
+                     and the second seat takes the whole receiver.",
+                    true,
+                );
+            } else {
+                set_text(label_hwnd, &format_found_label(&name, dev_id));
+                apply_say("", false);
+                UI.with(|cell| {
+                    if let Some(st) = cell.borrow_mut().as_mut() {
+                        match target {
+                            FindTarget::Mouse => st.mouse_id = Some(dev_id.clone()),
+                            FindTarget::Keyboard => st.keyboard_id = Some(dev_id.clone()),
+                        }
+                    }
+                });
+            }
+        } else {
+            let what_name = if name.is_empty() {
+                "This device"
+            } else {
+                &name
+            };
+            apply_say(
+                &format!(
+                    "{what_name} is not connected through USB. \
+                     Bluetooth does not work, a cable or a USB receiver does."
+                ),
+                true,
+            );
+        }
+    }
+
+    fn flash_monitor_ui() {
+        let info = UI.with(|cell| {
+            let mut guard = cell.borrow_mut();
+            let st = guard.as_mut()?;
+            let old_flash = st.flash_hwnd.take();
+            Some((old_flash, st.hwnd, st.hinst, st.dpi, st.monitor_hwnd))
+        });
+        let Some((old_flash, owner_hwnd, hinst, dpi, monitor_hwnd)) = info else {
+            return;
+        };
+
+        let mon_idx = combo_cursel(monitor_hwnd);
+        let choice = UI.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .and_then(|st| mon_idx.and_then(|i| st.monitors.get(i).cloned()))
+        });
+        if let Some(choice) = choice {
+            if let Some(rect) = monitor_rect_for(&choice) {
+                let w = (rect.right - rect.left).max(1);
+                let h = (rect.bottom - rect.top).max(1);
+
+                let title_w = to_wide("Second seat");
+                let class_w = to_wide("SeatFlashWindow");
+                // SAFETY: creates a borderless topmost popup over the selected monitor.
+                if let Ok(flash) = unsafe {
+                    CreateWindowExW(
+                        WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+                        PCWSTR(class_w.as_ptr()),
+                        PCWSTR(title_w.as_ptr()),
+                        WS_POPUP | WS_VISIBLE,
+                        rect.left,
+                        rect.top,
+                        w,
+                        h,
+                        owner_hwnd,
+                        None,
+                        hinst,
+                        None,
+                    )
+                } {
+                    let font = create_segoe_font(60, dpi);
+                    // SAFETY: stores font handle on the flash window so it can paint and clean up.
+                    unsafe {
+                        SetWindowLongPtrW(flash, GWLP_USERDATA, font.0 as isize);
+                    }
+
+                    let label_w = to_wide("Second seat");
+                    let lbl = unsafe {
+                        CreateWindowExW(
+                            WINDOW_EX_STYLE::default(),
+                            w!("STATIC"),
+                            PCWSTR(label_w.as_ptr()),
+                            WS_CHILD | WS_VISIBLE | WINDOW_STYLE(SS_CENTER.0 | SS_CENTERIMAGE.0),
+                            0,
+                            0,
+                            w,
+                            h,
+                            flash,
+                            HMENU(std::ptr::without_provenance_mut(usize::from(
+                                ID_FLASH_LABEL,
+                            ))),
+                            hinst,
+                            None,
+                        )
+                    };
+                    if let Ok(lbl_hwnd) = lbl {
+                        set_font(lbl_hwnd, font);
+                    }
+
+                    // SAFETY: shows flash popup without activating it, sets 1500ms timer,
+                    // and refocuses main window.
+                    unsafe {
+                        let _ = ShowWindow(flash, SW_SHOWNOACTIVATE);
+                        let _ = SetTimer(flash, TIMER_FLASH, 1500, None);
+                        let _ = SetForegroundWindow(owner_hwnd);
+                    }
+                    let superseded = UI.with(|cell| {
+                        cell.borrow_mut()
+                            .as_mut()
+                            .and_then(|st| st.flash_hwnd.replace(flash))
+                    });
+                    if let Some(prev) = superseded {
+                        // SAFETY: destroys superseded flash popup outside `UI` borrow.
+                        unsafe {
+                            let _ = DestroyWindow(prev);
+                        }
+                    }
+                }
             }
         }
 
-        fn flash_monitor(&mut self) -> Option<HWND> {
-            let old_flash = self.flash_hwnd.take();
-            let Some(choice) = self.selected_monitor().cloned() else {
-                return old_flash;
-            };
-            let Some(rect) = monitor_rect_for(&choice) else {
-                return old_flash;
-            };
-            let w = (rect.right - rect.left).max(1);
-            let h = (rect.bottom - rect.top).max(1);
-
-            let title_w = to_wide("Second seat");
-            let class_w = to_wide("SeatFlashWindow");
-            // SAFETY: creates a borderless topmost popup over the selected monitor.
-            let Ok(flash) = (unsafe {
-                CreateWindowExW(
-                    WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
-                    PCWSTR(class_w.as_ptr()),
-                    PCWSTR(title_w.as_ptr()),
-                    WS_POPUP | WS_VISIBLE,
-                    rect.left,
-                    rect.top,
-                    w,
-                    h,
-                    self.hwnd,
-                    None,
-                    self.hinst,
-                    None,
-                )
-            }) else {
-                return old_flash;
-            };
-
-            let font = create_segoe_font(60, self.dpi);
-            // SAFETY: stores font handle on the flash window so it can paint and clean up.
+        if let Some(old) = old_flash {
+            // SAFETY: destroys previous flash popup outside `UI` borrow.
             unsafe {
-                SetWindowLongPtrW(flash, GWLP_USERDATA, font.0 as isize);
+                let _ = DestroyWindow(old);
             }
+        }
+    }
 
-            let label_w = to_wide("Second seat");
-            let lbl = unsafe {
-                CreateWindowExW(
-                    WINDOW_EX_STYLE::default(),
-                    w!("STATIC"),
-                    PCWSTR(label_w.as_ptr()),
-                    WS_CHILD | WS_VISIBLE | WINDOW_STYLE(SS_CENTER.0 | SS_CENTERIMAGE.0),
-                    0,
-                    0,
-                    w,
-                    h,
-                    flash,
-                    HMENU(std::ptr::without_provenance_mut(usize::from(
-                        ID_FLASH_LABEL,
-                    ))),
-                    self.hinst,
-                    None,
-                )
+    fn begin_install_ui() {
+        let state = UI.with(|cell| {
+            let guard = cell.borrow();
+            let st = guard.as_ref()?;
+            if st.busy {
+                return Some(Err(None));
+            }
+            if st.done {
+                return Some(Err(Some(st.hwnd)));
+            }
+            Some(Ok((
+                st.monitor_hwnd,
+                st.sound_hwnd,
+                st.user_hwnd,
+                st.password_hwnd,
+                st.mouse_id.clone(),
+                st.keyboard_id.clone(),
+                st.was("user"),
+            )))
+        });
+        let (monitor_hwnd, sound_hwnd, user_hwnd, password_hwnd, mouse_id, keyboard_id, was_user) =
+            match state {
+                Some(Ok(vals)) => vals,
+                Some(Err(Some(hwnd))) => {
+                    // SAFETY: destroys window outside `UI` borrow when install is already done.
+                    unsafe {
+                        let _ = DestroyWindow(hwnd);
+                    }
+                    return;
+                }
+                Some(Err(None)) | None => return,
             };
-            if let Ok(lbl_hwnd) = lbl {
-                set_font(lbl_hwnd, font);
-            }
 
-            // SAFETY: shows flash popup without activating it, sets 1500ms timer, refocuses main.
-            unsafe {
-                let _ = ShowWindow(flash, SW_SHOWNOACTIVATE);
-                let _ = SetTimer(flash, TIMER_FLASH, 1500, None);
-                let _ = SetForegroundWindow(self.hwnd);
-            }
-            self.flash_hwnd = Some(flash);
-            old_flash
+        let mon_idx = combo_cursel(monitor_hwnd);
+        let sound_idx = combo_cursel(sound_hwnd);
+        let (screen, ear) = UI.with(|cell| {
+            let guard = cell.borrow();
+            let Some(st) = guard.as_ref() else {
+                return (None, None);
+            };
+            (
+                mon_idx.and_then(|i| st.monitors.get(i).cloned()),
+                sound_idx.and_then(|i| st.sounds_list.get(i).cloned()),
+            )
+        });
+
+        let user_text = get_text(user_hwnd);
+        let pass_text = get_text(password_hwnd);
+        let remembered = knows_password() && was_user.as_deref() == Some(user_text.trim());
+        let duplicate_sound = ear.as_ref().is_some_and(|e| {
+            !e.value.is_empty() && sounds().iter().filter(|s| s.name.contains(&e.name)).count() > 1
+        });
+
+        if let Some(err) = validate_missing(&ValidationInput {
+            screen: screen.as_ref(),
+            ear: ear.as_ref(),
+            mouse_id: mouse_id.as_deref(),
+            keyboard_id: keyboard_id.as_deref(),
+            user: &user_text,
+            password: &pass_text,
+            remembered,
+            duplicate_sound,
+        }) {
+            apply_say(&err, true);
+            return;
         }
 
-        fn begin_install(&mut self) -> CommandAction {
-            if self.busy {
-                return CommandAction::None;
+        let (Some(screen), Some(ear), Some(mouse_id), Some(keyboard_id)) =
+            (screen, ear, mouse_id, keyboard_id)
+        else {
+            return;
+        };
+
+        let launch = UI.with(|cell| {
+            let mut guard = cell.borrow_mut();
+            let st = guard.as_mut()?;
+            if st.busy || st.done {
+                return None;
             }
-            if self.done {
-                return CommandAction::Destroy(self.hwnd);
-            }
-
-            let screen = self.selected_monitor().cloned();
-            let ear = self.selected_sound().cloned();
-            let user_text = get_text(self.user_hwnd);
-            let pass_text = get_text(self.password_hwnd);
-            let remembered = self.remembered();
-            let duplicate_sound = ear.as_ref().is_some_and(|e| {
-                !e.value.is_empty()
-                    && sounds().iter().filter(|s| s.name.contains(&e.name)).count() > 1
-            });
-
-            if let Some(err) = validate_missing(&ValidationInput {
-                screen: screen.as_ref(),
-                ear: ear.as_ref(),
-                mouse_id: self.mouse_id.as_deref(),
-                keyboard_id: self.keyboard_id.as_deref(),
-                user: &user_text,
-                password: &pass_text,
-                remembered,
-                duplicate_sound,
-            }) {
-                self.say(&err, true);
-                return CommandAction::None;
-            }
-
-            let screen = screen.expect("validated above");
-            let ear = ear.expect("validated above");
-            let mouse_id = self.mouse_id.clone().expect("validated above");
-            let keyboard_id = self.keyboard_id.clone().expect("validated above");
-
-            if self.was("monitor").as_deref() != Some(screen.value.as_str()) {
-                self.settings.insert(
+            if st.was("monitor").as_deref() != Some(screen.value.as_str()) {
+                st.settings.insert(
                     "size".to_string(),
                     Value::String(format!("{}x{}", screen.width, screen.height)),
                 );
-                self.settings
+                st.settings
                     .insert("scale".to_string(), json!(screen.scale));
             }
-            self.settings
+            st.settings
                 .insert("monitor".to_string(), Value::String(screen.value));
-            self.settings
+            st.settings
                 .insert("sound".to_string(), Value::String(ear.value));
-            self.settings.insert(
+            st.settings.insert(
                 "user".to_string(),
                 Value::String(user_text.trim().to_string()),
             );
             let devs = deduplicate_devices(&mouse_id, &keyboard_id);
-            self.settings.insert("devices".to_string(), json!(devs));
+            st.settings.insert("devices".to_string(), json!(devs));
 
-            let settings_clone = self.settings.clone();
-            let target = SendHwnd(self.hwnd.0 as usize);
-            self.busy = true;
-            self.set_enabled(false);
-            self.say("Installing…", false);
+            let settings_clone = st.settings.clone();
+            let target = SendHwnd(st.hwnd.0 as usize);
+            st.busy = true;
+            Some((settings_clone, target, st.enabled_controls()))
+        });
+        let Some((settings_clone, target, controls)) = launch else {
+            return;
+        };
 
-            thread::spawn(move || {
-                let res = install(Some(&settings_clone), &pass_text);
-                let boxed = Box::into_raw(Box::new(res));
-                let target_hwnd = HWND(std::ptr::without_provenance_mut(target.0));
-                // SAFETY: `target_hwnd` is the live setup window; `boxed` is reclaimed on receipt.
-                unsafe {
-                    let _ = PostMessageW(
-                        target_hwnd,
-                        WM_APP_INSTALL_DONE,
-                        WPARAM(0),
-                        LPARAM(boxed as isize),
-                    );
-                }
-            });
-            CommandAction::None
-        }
+        set_controls_enabled(controls, false);
+        apply_say("Installing…", false);
 
-        fn finish_install(&mut self, res: Result<(), String>) {
-            self.busy = false;
-            self.set_enabled(true);
-            match res {
-                Ok(()) => {
-                    self.done = true;
-                    set_text(self.go_hwnd, "Close");
-                    self.say(
-                        "Done. The icon with two monitors next to the clock \
-                         (look under ^ too) opens and closes the second seat.",
-                        false,
-                    );
+        thread::spawn(move || {
+            let res = install(Some(&settings_clone), &pass_text);
+            let boxed = Box::into_raw(Box::new(res));
+            let target_hwnd = HWND(std::ptr::without_provenance_mut(target.0));
+            // SAFETY: `target_hwnd` is the live setup window; `boxed` is reclaimed on receipt.
+            unsafe {
+                let _ = PostMessageW(
+                    target_hwnd,
+                    WM_APP_INSTALL_DONE,
+                    WPARAM(0),
+                    LPARAM(boxed as isize),
+                );
+            }
+        });
+    }
+
+    fn finish_install_ui(res: Result<(), String>) {
+        let info = UI.with(|cell| {
+            let mut guard = cell.borrow_mut();
+            let st = guard.as_mut()?;
+            st.busy = false;
+            if res.is_ok() {
+                st.done = true;
+            }
+            Some((st.enabled_controls(), st.go_hwnd))
+        });
+        let Some((controls, go_hwnd)) = info else {
+            return;
+        };
+        set_controls_enabled(controls, true);
+        match res {
+            Ok(()) => {
+                set_text(go_hwnd, "Close");
+                apply_say(
+                    "Done. The icon with two monitors next to the clock \
+                     (look under ^ too) opens and closes the second seat.",
+                    false,
+                );
+            }
+            Err(msg) => {
+                if let Ok(mut f) = OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(setup_log_path())
+                {
+                    let _ = write!(f, "FAILED {msg}");
                 }
-                Err(msg) => {
-                    if let Ok(mut f) = OpenOptions::new()
-                        .create(true)
-                        .append(true)
-                        .open(setup_log_path())
-                    {
-                        let _ = write!(f, "FAILED {msg}");
-                    }
-                    self.say(&msg, true);
-                }
+                apply_say(&msg, true);
             }
         }
     }
@@ -1119,221 +1333,244 @@ mod win_ui {
                     let _ = RegisterRawInputDevices(&rid, size_of::<RAWINPUTDEVICE>() as u32);
                 }
 
+                let init = UI.with(|cell| {
+                    let mut guard = cell.borrow_mut();
+                    let st = guard.as_mut()?;
+                    st.hwnd = hwnd;
+                    let devices: Vec<String> = st
+                        .settings
+                        .get("devices")
+                        .and_then(Value::as_array)
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_string)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    Some((
+                        st.hinst,
+                        st.owner_sid.clone(),
+                        st.was("monitor"),
+                        st.was("sound"),
+                        st.was("user"),
+                        devices,
+                    ))
+                });
+                let Some((hinst, owner_sid, was_mon, was_sound, was_user, devices)) = init else {
+                    return LRESULT(0);
+                };
+
+                let ss = WINDOW_STYLE(SS_LEFT.0 | SS_NOPREFIX.0);
+                let ss_dev = WINDOW_STYLE(
+                    SS_LEFT.0 | SS_CENTERIMAGE.0 | SS_ENDELLIPSIS.0 | SS_NOPREFIX.0,
+                );
+                let cb_list = WS_TABSTOP
+                    | WS_VSCROLL
+                    | WINDOW_STYLE((CBS_DROPDOWNLIST | CBS_HASSTRINGS) as u32);
+                let cb_edit = WS_TABSTOP
+                    | WS_VSCROLL
+                    | WINDOW_STYLE((CBS_DROPDOWN | CBS_AUTOHSCROLL | CBS_HASSTRINGS) as u32);
+                let ed_pass =
+                    WS_BORDER | WS_TABSTOP | WINDOW_STYLE((ES_PASSWORD | ES_AUTOHSCROLL) as u32);
+                let btn = WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32);
+
+                let header_hwnd = create_ctrl(
+                    hwnd,
+                    hinst,
+                    w!("STATIC"),
+                    "What belongs to the second person?",
+                    ss,
+                    ID_HEADER,
+                );
+                let monitor_lbl =
+                    create_ctrl(hwnd, hinst, w!("STATIC"), "Monitor", ss, ID_LBL_MONITOR);
+                let monitor_hwnd =
+                    create_ctrl(hwnd, hinst, w!("COMBOBOX"), "", cb_list, ID_MONITOR);
+                let sound_lbl = create_ctrl(hwnd, hinst, w!("STATIC"), "Sound", ss, ID_LBL_SOUND);
+                let sound_hwnd = create_ctrl(hwnd, hinst, w!("COMBOBOX"), "", cb_list, ID_SOUND);
+                let mouse_lbl = create_ctrl(hwnd, hinst, w!("STATIC"), "Mouse", ss, ID_LBL_MOUSE);
+                let mouse_hwnd = create_ctrl(
+                    hwnd,
+                    hinst,
+                    w!("STATIC"),
+                    "press Find",
+                    ss_dev,
+                    ID_MOUSE_TEXT,
+                );
+                let find_mouse_hwnd =
+                    create_ctrl(hwnd, hinst, w!("BUTTON"), "Find", btn, ID_FIND_MOUSE);
+                let keyboard_lbl =
+                    create_ctrl(hwnd, hinst, w!("STATIC"), "Keyboard", ss, ID_LBL_KEYBOARD);
+                let keyboard_hwnd = create_ctrl(
+                    hwnd,
+                    hinst,
+                    w!("STATIC"),
+                    "press Find",
+                    ss_dev,
+                    ID_KEYBOARD_TEXT,
+                );
+                let find_keyboard_hwnd =
+                    create_ctrl(hwnd, hinst, w!("BUTTON"), "Find", btn, ID_FIND_KEYBOARD);
+                let user_lbl = create_ctrl(
+                    hwnd,
+                    hinst,
+                    w!("STATIC"),
+                    "Windows account",
+                    ss,
+                    ID_LBL_USER,
+                );
+                let user_hwnd = create_ctrl(hwnd, hinst, w!("COMBOBOX"), "", cb_edit, ID_USER);
+                let password_lbl =
+                    create_ctrl(hwnd, hinst, w!("STATIC"), "Password", ss, ID_LBL_PASSWORD);
+                let password_hwnd = create_ctrl(hwnd, hinst, w!("EDIT"), "", ed_pass, ID_PASSWORD);
+                let about_hwnd = create_ctrl(hwnd, hinst, w!("STATIC"), "", ss, ID_ABOUT);
+                let said_hwnd = create_ctrl(hwnd, hinst, w!("STATIC"), "", ss, ID_SAID);
+                let go_text = if installed() { "Update" } else { "Install" };
+                let go_hwnd = create_ctrl(hwnd, hinst, w!("BUTTON"), go_text, btn, ID_GO);
+
+                let device_pair = if devices.is_empty() {
+                    None
+                } else {
+                    Some((devices[0].clone(), devices[devices.len() - 1].clone()))
+                };
                 UI.with(|cell| {
                     if let Some(st) = cell.borrow_mut().as_mut() {
-                        st.hwnd = hwnd;
-                        let hinst = st.hinst;
-                        let ss = WINDOW_STYLE(SS_LEFT.0 | SS_NOPREFIX.0);
-                        let ss_dev = WINDOW_STYLE(
-                            SS_LEFT.0 | SS_CENTERIMAGE.0 | SS_ENDELLIPSIS.0 | SS_NOPREFIX.0,
-                        );
-                        let cb_list = WS_TABSTOP
-                            | WS_VSCROLL
-                            | WINDOW_STYLE((CBS_DROPDOWNLIST | CBS_HASSTRINGS) as u32);
-                        let cb_edit = WS_TABSTOP
-                            | WS_VSCROLL
-                            | WINDOW_STYLE(
-                                (CBS_DROPDOWN | CBS_AUTOHSCROLL | CBS_HASSTRINGS) as u32,
-                            );
-                        let ed_pass = WS_BORDER
-                            | WS_TABSTOP
-                            | WINDOW_STYLE((ES_PASSWORD | ES_AUTOHSCROLL) as u32);
-                        let btn = WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32);
-
-                        st.header_hwnd = create_ctrl(
-                            hwnd,
-                            hinst,
-                            w!("STATIC"),
-                            "What belongs to the second person?",
-                            ss,
-                            ID_HEADER,
-                        );
-                        st.monitor_lbl =
-                            create_ctrl(hwnd, hinst, w!("STATIC"), "Monitor", ss, ID_LBL_MONITOR);
-                        st.monitor_hwnd =
-                            create_ctrl(hwnd, hinst, w!("COMBOBOX"), "", cb_list, ID_MONITOR);
-                        st.sound_lbl =
-                            create_ctrl(hwnd, hinst, w!("STATIC"), "Sound", ss, ID_LBL_SOUND);
-                        st.sound_hwnd =
-                            create_ctrl(hwnd, hinst, w!("COMBOBOX"), "", cb_list, ID_SOUND);
-                        st.mouse_lbl =
-                            create_ctrl(hwnd, hinst, w!("STATIC"), "Mouse", ss, ID_LBL_MOUSE);
-                        st.mouse_hwnd = create_ctrl(
-                            hwnd,
-                            hinst,
-                            w!("STATIC"),
-                            "press Find",
-                            ss_dev,
-                            ID_MOUSE_TEXT,
-                        );
-                        st.find_mouse_hwnd =
-                            create_ctrl(hwnd, hinst, w!("BUTTON"), "Find", btn, ID_FIND_MOUSE);
-                        st.keyboard_lbl =
-                            create_ctrl(hwnd, hinst, w!("STATIC"), "Keyboard", ss, ID_LBL_KEYBOARD);
-                        st.keyboard_hwnd = create_ctrl(
-                            hwnd,
-                            hinst,
-                            w!("STATIC"),
-                            "press Find",
-                            ss_dev,
-                            ID_KEYBOARD_TEXT,
-                        );
-                        st.find_keyboard_hwnd =
-                            create_ctrl(hwnd, hinst, w!("BUTTON"), "Find", btn, ID_FIND_KEYBOARD);
-                        st.user_lbl = create_ctrl(
-                            hwnd,
-                            hinst,
-                            w!("STATIC"),
-                            "Windows account",
-                            ss,
-                            ID_LBL_USER,
-                        );
-                        st.user_hwnd =
-                            create_ctrl(hwnd, hinst, w!("COMBOBOX"), "", cb_edit, ID_USER);
-                        st.password_lbl =
-                            create_ctrl(hwnd, hinst, w!("STATIC"), "Password", ss, ID_LBL_PASSWORD);
-                        st.password_hwnd =
-                            create_ctrl(hwnd, hinst, w!("EDIT"), "", ed_pass, ID_PASSWORD);
-                        st.about_hwnd = create_ctrl(hwnd, hinst, w!("STATIC"), "", ss, ID_ABOUT);
-                        st.said_hwnd = create_ctrl(hwnd, hinst, w!("STATIC"), "", ss, ID_SAID);
-                        let go_text = if installed() { "Update" } else { "Install" };
-                        st.go_hwnd = create_ctrl(hwnd, hinst, w!("BUTTON"), go_text, btn, ID_GO);
-
-                        st.apply_fonts(dpi);
-
-                        let was_mon = st.was("monitor");
-                        let was_sound = st.was("sound");
-                        st.refresh_monitors(was_mon.as_deref());
-                        st.refresh_sounds(was_sound.as_deref());
-
-                        st.users_list = account::others(&st.owner_sid);
-                        for u in &st.users_list {
-                            let uw = to_wide(u);
-                            // SAFETY: adds existing local username to user combo box.
-                            unsafe {
-                                let _ = SendMessageW(
-                                    st.user_hwnd,
-                                    CB_ADDSTRING,
-                                    WPARAM(0),
-                                    LPARAM(uw.as_ptr() as isize),
-                                );
-                            }
+                        st.header_hwnd = header_hwnd;
+                        st.monitor_lbl = monitor_lbl;
+                        st.monitor_hwnd = monitor_hwnd;
+                        st.sound_lbl = sound_lbl;
+                        st.sound_hwnd = sound_hwnd;
+                        st.mouse_lbl = mouse_lbl;
+                        st.mouse_hwnd = mouse_hwnd;
+                        st.find_mouse_hwnd = find_mouse_hwnd;
+                        st.keyboard_lbl = keyboard_lbl;
+                        st.keyboard_hwnd = keyboard_hwnd;
+                        st.find_keyboard_hwnd = find_keyboard_hwnd;
+                        st.user_lbl = user_lbl;
+                        st.user_hwnd = user_hwnd;
+                        st.password_lbl = password_lbl;
+                        st.password_hwnd = password_hwnd;
+                        st.about_hwnd = about_hwnd;
+                        st.said_hwnd = said_hwnd;
+                        st.go_hwnd = go_hwnd;
+                        if let Some((ref first, ref last)) = device_pair {
+                            st.mouse_id = Some(first.clone());
+                            st.keyboard_id = Some(last.clone());
                         }
-                        if let Some(was_u) = st.was("user") {
-                            set_text(st.user_hwnd, &was_u);
-                        } else if st.users_list.len() == 1 {
-                            // SAFETY: selects the sole non-owner account if none configured yet.
-                            unsafe {
-                                let _ =
-                                    SendMessageW(st.user_hwnd, CB_SETCURSEL, WPARAM(0), LPARAM(0));
-                            }
-                        }
-
-                        let devices: Vec<String> = st
-                            .settings
-                            .get("devices")
-                            .and_then(Value::as_array)
-                            .map(|arr| {
-                                arr.iter()
-                                    .filter_map(Value::as_str)
-                                    .map(str::to_string)
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        if !devices.is_empty() {
-                            let first = devices[0].clone();
-                            let last = devices[devices.len() - 1].clone();
-                            set_text(st.mouse_hwnd, &first);
-                            set_text(st.keyboard_hwnd, &last);
-                            st.mouse_id = Some(first);
-                            st.keyboard_id = Some(last);
-                        }
-
-                        if st.monitors.is_empty() {
-                            st.said_bad = true;
-                            set_text(
-                                st.said_hwnd,
-                                "No second monitor found. Plug it in and switch it on.",
-                            );
-                        }
-
-                        st.explain();
-                        st.relayout(true);
                     }
                 });
+
+                apply_fonts_for_dpi(dpi);
+                refresh_monitors_ui(was_mon.as_deref());
+                refresh_sounds_ui(was_sound.as_deref());
+
+                let users_list = account::others(&owner_sid);
+                UI.with(|cell| {
+                    if let Some(st) = cell.borrow_mut().as_mut() {
+                        st.users_list = users_list.clone();
+                    }
+                });
+                for u in &users_list {
+                    let uw = to_wide(u);
+                    // SAFETY: adds existing local username to user combo box.
+                    unsafe {
+                        let _ = SendMessageW(
+                            user_hwnd,
+                            CB_ADDSTRING,
+                            WPARAM(0),
+                            LPARAM(uw.as_ptr() as isize),
+                        );
+                    }
+                }
+                if let Some(was_u) = was_user {
+                    set_text(user_hwnd, &was_u);
+                } else if users_list.len() == 1 {
+                    // SAFETY: selects the sole non-owner account if none configured yet.
+                    unsafe {
+                        let _ = SendMessageW(user_hwnd, CB_SETCURSEL, WPARAM(0), LPARAM(0));
+                    }
+                }
+
+                if let Some((first, last)) = device_pair {
+                    set_text(mouse_hwnd, &first);
+                    set_text(keyboard_hwnd, &last);
+                }
+
+                let no_monitors = UI.with(|cell| {
+                    let mut guard = cell.borrow_mut();
+                    let Some(st) = guard.as_mut() else {
+                        return false;
+                    };
+                    if st.monitors.is_empty() {
+                        st.said_bad = true;
+                        true
+                    } else {
+                        false
+                    }
+                });
+                if no_monitors {
+                    set_text(
+                        said_hwnd,
+                        "No second monitor found. Plug it in and switch it on.",
+                    );
+                }
+
+                apply_explain();
+                if let Some(layout) =
+                    UI.with(|cell| cell.borrow().as_ref().map(UiState::layout_snapshot))
+                {
+                    relayout_window(layout, true);
+                }
                 LRESULT(0)
             }
             WM_DPICHANGED => {
-                let new_dpi = (wparam.0 & 0xffff) as u32;
-                UI.with(|cell| {
-                    if let Some(st) = cell.borrow_mut().as_mut() {
-                        st.apply_fonts(new_dpi.max(96));
-                        st.relayout(false);
-                    }
-                });
+                let new_dpi = ((wparam.0 & 0xffff) as u32).max(96);
+                apply_fonts_for_dpi(new_dpi);
+                if let Some(layout) =
+                    UI.with(|cell| cell.borrow().as_ref().map(UiState::layout_snapshot))
+                {
+                    relayout_window(layout, false);
+                }
                 LRESULT(0)
             }
             WM_INPUT => {
-                UI.with(|cell| {
-                    if let Some(st) = cell.borrow_mut().as_mut() {
-                        st.handle_raw_input(lparam);
-                    }
-                });
-                LRESULT(0)
+                handle_raw_input_ui(lparam);
+                // SAFETY: forwards WM_INPUT to `DefWindowProcW`, required for foreground
+                // `RIM_INPUT` cleanup.
+                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
             }
             WM_COMMAND => {
                 let id = (wparam.0 & 0xffff) as u16;
                 let code = ((wparam.0 >> 16) & 0xffff) as u32;
-                let action = UI.with(|cell| {
-                    let mut guard = cell.borrow_mut();
-                    let Some(st) = guard.as_mut() else {
-                        return CommandAction::None;
-                    };
-                    match (id, code) {
-                        (ID_MONITOR, c) if c == CBN_DROPDOWN => {
-                            st.refresh_monitors(None);
-                            CommandAction::None
-                        }
-                        (ID_SOUND, c) if c == CBN_DROPDOWN => {
-                            st.refresh_sounds(None);
-                            CommandAction::None
-                        }
-                        (ID_MONITOR, c) if c == CBN_SELENDOK => st
-                            .flash_monitor()
-                            .map_or(CommandAction::None, CommandAction::Destroy),
-                        (ID_USER, c) if c == CBN_EDITCHANGE || c == CBN_SELCHANGE => {
-                            if c == CBN_SELCHANGE {
-                                // SAFETY: syncs combo text before reading `get_text` on
-                                // `CBN_SELCHANGE`.
-                                let idx = unsafe {
-                                    SendMessageW(st.user_hwnd, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0
-                                };
-                                if idx >= 0 {
-                                    if let Some(u) = st.users_list.get(idx as usize).cloned() {
-                                        set_text(st.user_hwnd, &u);
-                                    }
+                match (id, code) {
+                    (ID_MONITOR, c) if c == CBN_DROPDOWN => refresh_monitors_ui(None),
+                    (ID_SOUND, c) if c == CBN_DROPDOWN => refresh_sounds_ui(None),
+                    (ID_MONITOR, c) if c == CBN_SELENDOK => flash_monitor_ui(),
+                    (ID_USER, c) if c == CBN_EDITCHANGE || c == CBN_SELCHANGE => {
+                        if c == CBN_SELCHANGE {
+                            if let Some(user_hwnd) =
+                                UI.with(|cell| cell.borrow().as_ref().map(|st| st.user_hwnd))
+                            {
+                                let idx = combo_cursel(user_hwnd);
+                                let selected = UI.with(|cell| {
+                                    cell.borrow().as_ref().and_then(|st| {
+                                        idx.and_then(|i| st.users_list.get(i).cloned())
+                                    })
+                                });
+                                if let Some(u) = selected {
+                                    set_text(user_hwnd, &u);
                                 }
                             }
-                            st.explain();
-                            CommandAction::None
                         }
-                        (ID_FIND_MOUSE, c) if c == BN_CLICKED => {
-                            st.start_find(FindTarget::Mouse);
-                            CommandAction::None
-                        }
-                        (ID_FIND_KEYBOARD, c) if c == BN_CLICKED => {
-                            st.start_find(FindTarget::Keyboard);
-                            CommandAction::None
-                        }
-                        (ID_GO, c) if c == BN_CLICKED => st.begin_install(),
-                        _ => CommandAction::None,
+                        apply_explain();
                     }
-                });
-                if let CommandAction::Destroy(target_hwnd) = action {
-                    // SAFETY: invoked outside `UI.borrow_mut()` to avoid re-entrant borrow panics.
-                    unsafe {
-                        let _ = DestroyWindow(target_hwnd);
+                    (ID_FIND_MOUSE, c) if c == BN_CLICKED => start_find_ui(FindTarget::Mouse),
+                    (ID_FIND_KEYBOARD, c) if c == BN_CLICKED => {
+                        start_find_ui(FindTarget::Keyboard);
                     }
+                    (ID_GO, c) if c == BN_CLICKED => begin_install_ui(),
+                    _ => {}
                 }
                 LRESULT(0)
             }
@@ -1344,37 +1581,40 @@ mod win_ui {
                 unsafe {
                     SetBkMode(hdc, TRANSPARENT);
                 }
-                UI.with(|cell| {
+                let color = UI.with(|cell| {
                     let guard = cell.borrow();
-                    if let Some(st) = guard.as_ref() {
-                        let color = if ctrl == st.about_hwnd {
-                            // SAFETY: queries standard system gray text color.
-                            unsafe { GetSysColor(COLOR_GRAYTEXT) }
-                        } else if ctrl == st.said_hwnd && st.said_bad {
-                            FIREBRICK_COLORREF
-                        } else {
-                            // SAFETY: queries standard system window text color.
-                            unsafe { GetSysColor(COLOR_WINDOWTEXT) }
-                        };
-                        // SAFETY: sets text color on `hdc`.
-                        unsafe {
-                            SetTextColor(hdc, COLORREF(color));
-                        }
-                    }
+                    let st = guard.as_ref()?;
+                    let value = if ctrl == st.about_hwnd {
+                        Ok(COLOR_GRAYTEXT)
+                    } else if ctrl == st.said_hwnd && st.said_bad {
+                        Err(FIREBRICK_COLORREF)
+                    } else {
+                        Ok(COLOR_WINDOWTEXT)
+                    };
+                    Some(value)
                 });
+                if let Some(c) = color {
+                    let colorref = match c {
+                        Ok(sys_color) => {
+                            // SAFETY: queries standard system text color.
+                            unsafe { GetSysColor(sys_color) }
+                        }
+                        Err(rgb) => rgb,
+                    };
+                    // SAFETY: sets text color on `hdc`.
+                    unsafe {
+                        SetTextColor(hdc, COLORREF(colorref));
+                    }
+                }
                 // SAFETY: returns system dialog background brush.
                 LRESULT(unsafe { GetSysColorBrush(COLOR_BTNFACE) }.0 as isize)
             }
             WM_APP_INSTALL_DONE => {
                 let ptr = lparam.0 as *mut Result<(), String>;
                 if !ptr.is_null() {
-                    // SAFETY: `ptr` was allocated via `Box::into_raw` in `begin_install`.
+                    // SAFETY: `ptr` was allocated via `Box::into_raw` in `begin_install_ui`.
                     let res = unsafe { *Box::from_raw(ptr) };
-                    UI.with(|cell| {
-                        if let Some(st) = cell.borrow_mut().as_mut() {
-                            st.finish_install(res);
-                        }
-                    });
+                    finish_install_ui(res);
                 }
                 LRESULT(0)
             }
