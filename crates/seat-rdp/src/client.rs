@@ -226,6 +226,7 @@ impl Drop for ContextGuard<'_> {
 struct SessionShared {
     logger: Mutex<Option<Logger>>,
     sending: Mutex<()>,
+    gdi: Mutex<()>,
     slowest_us: AtomicI64,
     ack_value: AtomicI32,
     see_enabled: AtomicBool,
@@ -240,6 +241,7 @@ impl SessionShared {
         Self {
             logger: Mutex::new(None),
             sending: Mutex::new(()),
+            gdi: Mutex::new(()),
             slowest_us: AtomicI64::new(0),
             ack_value: AtomicI32::new(1),
             see_enabled: AtomicBool::new(false),
@@ -349,13 +351,7 @@ impl FreeRdpSession {
 impl Drop for FreeRdpSession {
     fn drop(&mut self) {
         self.stop_and_free_context();
-        let mut active = ACTIVE_SESSION.lock().unwrap_or_else(|e| e.into_inner());
-        if active
-            .as_ref()
-            .is_some_and(|s| Arc::ptr_eq(s, &self.shared))
-        {
-            *active = None;
-        }
+        release_active_session(&ACTIVE_SESSION, &self.shared);
     }
 }
 
@@ -363,6 +359,14 @@ impl RdpSession for FreeRdpSession {
     fn open(&self, params: &RdpOpenParams) -> Result<(), u32> {
         let Some(_open_guard) = self.shared.lifecycle.try_begin_open() else {
             return Err(1);
+        };
+        if !try_claim_active_session(&ACTIVE_SESSION, &self.shared) {
+            return Err(1);
+        }
+        let mut active_guard = ActiveSessionGuard {
+            slot: &ACTIVE_SESSION,
+            shared: &self.shared,
+            armed: true,
         };
 
         let cfg = SeatConfig {
@@ -394,10 +398,6 @@ impl RdpSession for FreeRdpSession {
         set_env_var("WLOG_FILEAPPENDER_OUTPUT_FILE_NAME", "freerdp.log");
 
         self.stop_and_free_context();
-        {
-            let mut active = ACTIVE_SESSION.lock().unwrap_or_else(|e| e.into_inner());
-            *active = Some(Arc::clone(&self.shared));
-        }
 
         let entry = RDP_CLIENT_ENTRY_POINTS_V1 {
             Size: size_of::<RDP_CLIENT_ENTRY_POINTS_V1>() as DWORD,
@@ -509,6 +509,7 @@ impl RdpSession for FreeRdpSession {
                 (code, text)
             };
             self.shared.note(&format!("FAILED {err:08x} {msg}"));
+            self.stop_and_free_context();
             return Err(if err != 0 { err } else { 1 });
         }
 
@@ -526,6 +527,7 @@ impl RdpSession for FreeRdpSession {
             }
         }
         self.shared.lifecycle.set_live(true);
+        active_guard.armed = false;
 
         Ok(())
     }
@@ -557,8 +559,13 @@ impl RdpSession for FreeRdpSession {
             if wait == WAIT_FAILED {
                 break;
             }
-            // SAFETY: `ctx` remains valid while `run_guard` is held.
-            if unsafe { freerdp_check_event_handles(ctx) } == 0 {
+            let checked = {
+                let _gdi = self.shared.gdi.lock().unwrap_or_else(|e| e.into_inner());
+                // SAFETY: `ctx` remains valid while `run_guard` is held, and `gdi` serializes
+                // event-thread graphics updates and `desktop_resize()` with `capture_bmp()`.
+                unsafe { freerdp_check_event_handles(ctx) }
+            };
+            if checked == 0 {
                 break;
             }
         }
@@ -626,30 +633,15 @@ impl RdpSession for FreeRdpSession {
         if !self.shared.see_enabled.load(Ordering::Acquire) {
             return false;
         }
-        let Some(guard) = self.shared.lifecycle.try_acquire_live() else {
+        let Some((file_hdr, info_hdr, pixels)) = capture_bmp(&self.shared) else {
             return false;
         };
-        // SAFETY: `guard.ctx` remains valid while `guard` is held; `gdi` and `primary_buffer`
-        // are checked before use.
-        let (width, height, stride, buf_ptr) = unsafe {
-            let g = (*guard.ctx).gdi;
-            if g.is_null() || (*g).primary_buffer.is_null() {
-                return false;
-            }
-            ((*g).width, (*g).height, (*g).stride, (*g).primary_buffer)
-        };
-        let Some((file_hdr, info_hdr, image_size)) = build_bmp_headers(width, height, stride)
-        else {
-            return false;
-        };
-        // SAFETY: `primary_buffer` holds at least `stride * height` bytes for the GDI surface.
-        let pixels = unsafe { std::slice::from_raw_parts(buf_ptr, image_size) };
         let Ok(mut file) = File::create(path) else {
             return false;
         };
         file.write_all(&file_hdr).is_ok()
             && file.write_all(&info_hdr).is_ok()
-            && file.write_all(pixels).is_ok()
+            && file.write_all(&pixels).is_ok()
     }
 
     fn set_lights_callback(&self, cb: LightsCallback) {
@@ -697,6 +689,61 @@ fn ledger_loop(shared: &SessionShared, over: &OwnedHandle) {
         ));
         prev_in = cur_in;
         prev_out = cur_out;
+    }
+}
+
+fn capture_bmp(shared: &SessionShared) -> Option<([u8; 14], [u8; 40], Vec<u8>)> {
+    let guard = shared.lifecycle.try_acquire_live()?;
+    let _gdi = shared.gdi.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: `guard.ctx` remains valid while `guard` is held, `gdi` serializes access with
+    // `freerdp_check_event_handles()` / `desktop_resize()`, and `gdi` + `primary_buffer` are
+    // checked before use.
+    let (width, height, stride, buf_ptr) = unsafe {
+        let g = (*guard.ctx).gdi;
+        if g.is_null() || (*g).primary_buffer.is_null() {
+            return None;
+        }
+        ((*g).width, (*g).height, (*g).stride, (*g).primary_buffer)
+    };
+    let (file_hdr, info_hdr, image_size) = build_bmp_headers(width, height, stride)?;
+    // SAFETY: `primary_buffer` holds at least `stride * height` bytes for the GDI surface, and
+    // we copy into an owned buffer before releasing `gdi` and `guard`.
+    let pixels = unsafe { std::slice::from_raw_parts(buf_ptr, image_size).to_vec() };
+    Some((file_hdr, info_hdr, pixels))
+}
+
+struct ActiveSessionGuard<'a> {
+    slot: &'a Mutex<Option<Arc<SessionShared>>>,
+    shared: &'a Arc<SessionShared>,
+    armed: bool,
+}
+
+impl Drop for ActiveSessionGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            release_active_session(self.slot, self.shared);
+        }
+    }
+}
+
+fn try_claim_active_session(
+    slot: &Mutex<Option<Arc<SessionShared>>>,
+    shared: &Arc<SessionShared>,
+) -> bool {
+    let mut active = slot.lock().unwrap_or_else(|e| e.into_inner());
+    match active.as_ref() {
+        Some(existing) if !Arc::ptr_eq(existing, shared) => false,
+        _ => {
+            *active = Some(Arc::clone(shared));
+            true
+        }
+    }
+}
+
+fn release_active_session(slot: &Mutex<Option<Arc<SessionShared>>>, shared: &Arc<SessionShared>) {
+    let mut active = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if active.as_ref().is_some_and(|s| Arc::ptr_eq(s, shared)) {
+        *active = None;
     }
 }
 
@@ -1125,5 +1172,94 @@ mod tests {
         let freed = done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         assert_eq!(freed, expected as usize);
         handle.join().unwrap();
+    }
+
+    #[test]
+    fn second_session_cannot_claim_active_slot_until_released() {
+        let slot: Mutex<Option<Arc<SessionShared>>> = Mutex::new(None);
+        let first = Arc::new(SessionShared::new());
+        let second = Arc::new(SessionShared::new());
+
+        assert!(try_claim_active_session(&slot, &first));
+        assert!(try_claim_active_session(&slot, &first));
+        assert!(!try_claim_active_session(&slot, &second));
+        assert!(Arc::ptr_eq(slot.lock().unwrap().as_ref().unwrap(), &first));
+
+        release_active_session(&slot, &second);
+        assert!(Arc::ptr_eq(slot.lock().unwrap().as_ref().unwrap(), &first));
+
+        release_active_session(&slot, &first);
+        assert!(slot.lock().unwrap().is_none());
+        assert!(try_claim_active_session(&slot, &second));
+    }
+
+    #[test]
+    fn active_session_guard_releases_unless_disarmed() {
+        let slot: Mutex<Option<Arc<SessionShared>>> = Mutex::new(None);
+        let session = Arc::new(SessionShared::new());
+
+        assert!(try_claim_active_session(&slot, &session));
+        {
+            let _guard = ActiveSessionGuard {
+                slot: &slot,
+                shared: &session,
+                armed: true,
+            };
+        }
+        assert!(slot.lock().unwrap().is_none());
+
+        assert!(try_claim_active_session(&slot, &session));
+        {
+            let mut guard = ActiveSessionGuard {
+                slot: &slot,
+                shared: &session,
+                armed: true,
+            };
+            guard.armed = false;
+        }
+        assert!(Arc::ptr_eq(slot.lock().unwrap().as_ref().unwrap(), &session));
+    }
+
+    #[test]
+    fn capture_bmp_waits_for_gdi_lock_and_copies_pixels() {
+        let shared = Arc::new(SessionShared::new());
+        let mut pixels = vec![0x11u8, 0x22, 0x33, 0xff, 0x44, 0x55, 0x66, 0xff];
+        // SAFETY: zero-initializing `rdpGdi` and `rdpContext` for unit-testing `capture_bmp`.
+        let mut gdi_struct: freerdp_sys::rdpGdi = unsafe { std::mem::zeroed() };
+        gdi_struct.width = 2;
+        gdi_struct.height = 1;
+        gdi_struct.stride = 8;
+        gdi_struct.primary_buffer = pixels.as_mut_ptr();
+        // SAFETY: zero-initializing `rdpContext`; only `gdi` is read by `capture_bmp`.
+        let mut ctx_struct: rdpContext = unsafe { std::mem::zeroed() };
+        ctx_struct.gdi = &mut gdi_struct;
+
+        shared.lifecycle.set_ctx(&mut ctx_struct);
+        shared.lifecycle.set_live(true);
+
+        let gdi_guard = shared.gdi.lock().unwrap();
+        let (started_tx, started_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let reader = Arc::clone(&shared);
+        let handle = thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            let result = capture_bmp(&reader).map(|(_, _, data)| data);
+            done_tx.send(result).unwrap();
+        });
+
+        started_rx.recv().unwrap();
+        assert!(matches!(
+            done_rx.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+
+        let updated = vec![0xaa, 0xbb, 0xcc, 0xff, 0xdd, 0xee, 0x12, 0xff];
+        pixels.copy_from_slice(&updated);
+        drop(gdi_guard);
+
+        let copied = done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(copied, Some(updated));
+        handle.join().unwrap();
+        shared.lifecycle.set_ctx(std::ptr::null_mut());
     }
 }
