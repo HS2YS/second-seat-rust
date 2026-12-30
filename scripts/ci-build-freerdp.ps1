@@ -15,7 +15,7 @@ $requiredLibs = @(
     (Join-Path $distDir 'lib\winpr3.lib')
 )
 
-$hasDist = ($requiredLibs | Where-Object { -not (Test-Path $_) }).Count -eq 0
+$hasDist = @($requiredLibs | Where-Object { -not (Test-Path $_) }).Count -eq 0
 $hasSsl = (Test-Path (Join-Path $sslDir 'bin')) -and ((Get-ChildItem -Path (Join-Path $sslDir 'bin') -Filter '*.dll' -ErrorAction SilentlyContinue | Measure-Object).Count -gt 0)
 
 if ($hasDist -and $hasSsl) {
