@@ -9,7 +9,7 @@ No custom drivers, no patched system files, one graphics card for both.**
 
 We wanted to play WoW together at home on one PC. ASTER, the commercial multiseat tool we tried, did work, but it broke the
 Snipping Tool, and then its trial ended. So we went looking for how Windows itself could do it. It turned out that nearly
-everything needed is already in the box; this repository is the glue, about 1,700 lines, and
+everything needed is already in the box; this repository is the glue, written in Rust, and
 [**what we found on the way**](FINDINGS.md), which is probably the more useful part.
 
 This is a gift, not a product. It has been in use at our home since December 2026. It is published as is: take the
@@ -45,13 +45,14 @@ flowchart LR
 
 | Track | Path | Why this way |
 |---|---|---|
-| Session | `WTSEnableChildSessions`, FreeRDP as a windowless client | No `termsrv` patch: a child session is allowed on a desktop Windows |
+| Session | `WTSEnableChildSessions`, FreeRDP 3.x linked directly into `Seat.exe` via Rust FFI as a windowless client (no `seatlink.dll`) | No `termsrv` patch: a child session is allowed on a desktop Windows |
 | Input | The seat's mouse and keyboard are switched to Microsoft's inbox `winusb.inf`, read raw, sent as RDP input | Your session never sees them. Not flagged as injected, relative mouse works, so the camera turns normally |
-| Picture | Desktop Duplication inside, a shared keyed-mutex texture, a borderless window outside | The frame never leaves the graphics card |
-| Sound | WASAPI loopback inside, a named pipe, WASAPI outside | About 40 ms instead of about 300 ms through RDP |
+| Picture | Desktop Duplication inside (`seatview.exe send`), a shared keyed-mutex texture, a borderless window outside (`seatview.exe show`) | The frame never leaves the graphics card |
+| Sound | WASAPI loopback inside (`seatview.exe hear`), a named pipe, WASAPI outside (`seatview.exe speak`) | About 40 ms instead of about 300 ms through RDP |
 
-A small Windows service opens and closes the seat, restarts whatever falls over and puts everything back.
-A tray icon has one button: open or close.
+A small Windows service (`Seat.exe`) opens and closes the seat, restarts whatever falls over and puts everything back.
+A tray icon has one button: open or close. `Setup.exe` / `SecondSeatSetup.exe` handles installation and configuration,
+and `seateye.exe` records input and timing inside the seat for diagnostics.
 
 ## What it changes in Windows
 
@@ -96,7 +97,7 @@ One PC (Ryzen 7 3700X, RTX 3080 Ti limited to 250 W, Windows 11 Pro 26300), meas
 
 Settings > Apps changes the choice or uninstalls.
 
-To build it yourself, or if something goes wrong, give it to your AI agent (Claude Code, Codex or another one that can run commands):
+To build it yourself (Rust toolchain, LLVM `libclang` for `freerdp-sys` bindgen, and Visual Studio Build Tools with CMake and Ninja for `build-freerdp.cmd`), or if something goes wrong, give it to your AI agent (Claude Code, Codex or another one that can run commands):
 
 > Read AGENTS.md in github.com/cziberpv/second-seat and set up a second seat on this PC.
 

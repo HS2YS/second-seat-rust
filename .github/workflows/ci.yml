@@ -84,3 +84,43 @@ jobs:
 
       - name: Run workspace tests
         run: cargo test --workspace
+
+      - name: Run input test script
+        shell: cmd
+        run: tests\input.cmd
+
+      - name: Run build.cmd
+        shell: cmd
+        run: build.cmd
+
+      - name: Verify FreeRDP DLLs and SecondSeatSetup.exe
+        shell: pwsh
+        run: |
+          foreach ($file in @('dist\Seat.exe', 'dist\seatview.exe', 'dist\seateye.exe', 'dist\Setup.exe', 'dist\THIRD-PARTY.txt', 'SecondSeatSetup.exe')) {
+            if (-not (Test-Path $file)) {
+              throw "Expected build artifact missing: $file"
+            }
+          }
+
+          Add-Type -Name N -Namespace W -MemberDefinition '[DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);'
+          foreach ($dll in @('freerdp3.dll', 'freerdp-client3.dll', 'winpr3.dll')) {
+            $full = (Resolve-Path (Join-Path dist $dll)).Path
+            $handle = [W.N]::LoadLibraryEx($full, [IntPtr]::Zero, 8)
+            if ($handle -eq [IntPtr]::Zero) {
+              $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+              throw "LoadLibraryEx failed for $full (Win32 error $err)"
+            }
+          }
+
+          $item = Get-Item SecondSeatSetup.exe
+          if ($item.Length -le 1MB) {
+            throw "SecondSeatSetup.exe is unexpectedly small: $($item.Length) bytes"
+          }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: second-seat-windows
+          path: |
+            SecondSeatSetup.exe
+            dist/

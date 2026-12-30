@@ -334,7 +334,7 @@ mod win_tray {
     }
 
     fn load_fallback_icon(hinst: HINSTANCE) -> HICON {
-        // SAFETY: attempts to load resource ID 1 (`src/seat.ico`).
+        // SAFETY: attempts to load resource ID 1 (`assets/seat.ico`).
         if let Ok(handle) = unsafe {
             LoadImageW(
                 hinst,
