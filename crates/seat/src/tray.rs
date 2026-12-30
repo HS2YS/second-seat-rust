@@ -165,7 +165,7 @@ mod win_tray {
     use std::collections::VecDeque;
     use std::ffi::c_void;
     use std::mem::size_of;
-    use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
     use std::sync::{Arc, Mutex};
     use std::thread::{self, JoinHandle};
     use std::time::Duration;
@@ -194,11 +194,12 @@ mod win_tray {
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
         DestroyIcon, DestroyMenu, DispatchMessageW, GetCursorPos, GetMessageW, KillTimer,
-        LoadIconW, LoadImageW, PostMessageW, PostQuitMessage, RegisterClassW, SetForegroundWindow,
-        SetTimer, TrackPopupMenu, TranslateMessage, HICON, ICONINFO, IDI_APPLICATION, IMAGE_ICON,
-        LR_DEFAULTSIZE, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-        TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WM_APP, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY,
-        WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_OVERLAPPED,
+        LoadIconW, LoadImageW, PostMessageW, PostQuitMessage, RegisterClassW,
+        RegisterWindowMessageW, SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage,
+        HICON, ICONINFO, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTSIZE, MF_GRAYED, MF_SEPARATOR,
+        MF_STRING, MSG, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WM_APP,
+        WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_TIMER,
+        WNDCLASSW, WS_OVERLAPPED,
     };
 
     use crate::pause::SeatPause;
@@ -214,6 +215,8 @@ mod win_tray {
     const TRAY_ICON_UID: u32 = 1;
     const PIPE_CONNECT_TIMEOUT_MS: u32 = 3000;
     const PIPE_RETRY_MS: u64 = 2000;
+
+    static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
     #[derive(Clone, Copy)]
     struct SendHwnd(HWND);
@@ -660,6 +663,11 @@ mod win_tray {
                 LRESULT(0)
             }
             _ => {
+                let taskbar_created = TASKBAR_CREATED.load(Ordering::Acquire);
+                if taskbar_created != 0 && msg == taskbar_created {
+                    refresh_icon_and_notify(None, true);
+                    return LRESULT(0);
+                }
                 // SAFETY: forwards unhandled messages to default Win32 window procedure.
                 unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
             }
@@ -770,6 +778,10 @@ mod win_tray {
         if unsafe { RegisterClassW(&wc) } == 0 {
             return;
         }
+
+        // SAFETY: registers the shell broadcast sent after Explorer restarts.
+        let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
+        TASKBAR_CREATED.store(taskbar_created, Ordering::Release);
 
         // SAFETY: creates the hidden top-level message window for `Shell_NotifyIconW`.
         let Ok(hwnd) = (unsafe {

@@ -998,7 +998,7 @@ mod win_service {
                 }
             }
             if was.owner != 0 && was.boot == current_boot && user_sid(was.owner)?.is_some() {
-                let _ = Self::arrange("back", was.owner, "", self.files);
+                let _ = Self::arrange("back", was.owner, "", self.files)?;
             }
 
             was.session = 0;
