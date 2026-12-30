@@ -394,7 +394,9 @@ mod tests {
         let (panic_tx, panic_rx) = mpsc::channel::<()>();
         let mut disconnect_timeouts = 0usize;
         drop(panic_tx);
-        wait_for_worker(&panic_rx, Duration::from_millis(10), || disconnect_timeouts += 1);
+        wait_for_worker(&panic_rx, Duration::from_millis(10), || {
+            disconnect_timeouts += 1
+        });
         assert_eq!(disconnect_timeouts, 0);
     }
 
