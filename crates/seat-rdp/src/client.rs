@@ -175,7 +175,11 @@ struct OpenGuard<'a> {
 
 impl Drop for OpenGuard<'_> {
     fn drop(&mut self) {
-        let mut state = self.lifecycle.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self
+            .lifecycle
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         state.opening = false;
         state.closing = false;
         self.lifecycle.changed.notify_all();
@@ -189,7 +193,11 @@ struct RunGuard<'a> {
 
 impl Drop for RunGuard<'_> {
     fn drop(&mut self) {
-        let mut state = self.lifecycle.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self
+            .lifecycle
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         state.running = false;
         state.live = false;
         self.lifecycle.changed.notify_all();
@@ -203,7 +211,11 @@ struct ContextGuard<'a> {
 
 impl Drop for ContextGuard<'_> {
     fn drop(&mut self) {
-        let mut state = self.lifecycle.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self
+            .lifecycle
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         state.active_ops -= 1;
         if state.active_ops == 0 {
             self.lifecycle.changed.notify_all();
