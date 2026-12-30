@@ -77,12 +77,9 @@ pub fn create_named_pipe(
     };
 
     let mut open_mode = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
-    let max_instances = if first_instance {
+    if first_instance {
         open_mode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
-        1
-    } else {
-        MAX_PIPE_INSTANCES
-    };
+    }
     let pipe_mode = PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
 
     // SAFETY: `pipe_w` is NUL-terminated and `sa.lpSecurityDescriptor` stays valid for the call.
@@ -91,7 +88,7 @@ pub fn create_named_pipe(
             PCWSTR(pipe_w.as_ptr()),
             open_mode,
             pipe_mode,
-            max_instances,
+            MAX_PIPE_INSTANCES,
             PIPE_BUFFER_SIZE,
             PIPE_BUFFER_SIZE,
             0,
@@ -382,6 +379,19 @@ mod tests {
         let sddl = pipe_security_sddl("S-1-5-21-1-2-3-1000");
         let expected = format!("(A;;0x{PIPE_CLIENT_ACCESS:08x};;;S-1-5-21-1-2-3-1000)");
         assert!(sddl.contains(&expected), "sddl={sddl}");
+    }
+
+    #[test]
+    fn first_instance_allows_subsequent_instances() {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let sid = current_process_user_sid().expect("current_process_user_sid");
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let pipe_name = format!("seat-win-multi-{}-{n}", std::process::id());
+
+        let first = create_named_pipe(&pipe_name, &sid, true).expect("first instance");
+        assert!(create_named_pipe(&pipe_name, &sid, true).is_err());
+        let second = create_named_pipe(&pipe_name, &sid, false).expect("second instance");
+        drop((second, first));
     }
 
     #[test]
