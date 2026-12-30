@@ -1,5 +1,6 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -277,6 +278,18 @@ unsafe extern "system" fn ctrl_handler(
     }
 }
 
+fn wait_for_worker<F>(done_rx: &mpsc::Receiver<()>, interval: Duration, mut on_timeout: F)
+where
+    F: FnMut(),
+{
+    loop {
+        match done_rx.recv_timeout(interval) {
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Timeout) => on_timeout(),
+        }
+    }
+}
+
 unsafe extern "system" fn service_main(_argc: u32, _argv: *mut PWSTR) {
     let pending = PENDING_SERVICE
         .lock()
@@ -314,19 +327,19 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut PWSTR) {
         .unwrap_or_else(|e| e.into_inner()) = Some(handle.0 as usize);
     state.set_status(SERVICE_RUNNING, 0, 0);
 
-    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    let (done_tx, done_rx) = mpsc::channel::<()>();
     let worker = thread::spawn(move || {
         (pending.handler)(stop);
         let _ = done_tx.send(());
     });
 
     // Wait for either natural exit or stop request; on stop, extend SCM wait hint every 5s.
-    while done_rx.recv_timeout(Duration::from_secs(5)).is_err() {
+    wait_for_worker(&done_rx, Duration::from_secs(5), || {
         if state.stop.is_stopping() {
             let cp = state.checkpoint.fetch_add(1, Ordering::AcqRel);
             state.set_status(SERVICE_STOP_PENDING, 10000, cp);
         }
-    }
+    });
     let _ = worker.join();
     state.set_status(SERVICE_STOPPED, 0, 0);
 }
@@ -364,4 +377,38 @@ where
     *ACTIVE_CTRL.lock().unwrap_or_else(|e| e.into_inner()) = None;
 
     res.map_err(|e| WinError::api("StartServiceCtrlDispatcherW", e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wait_for_worker_exits_on_completion_and_disconnect() {
+        let (done_tx, done_rx) = mpsc::channel();
+        let mut timeouts = 0usize;
+        done_tx.send(()).expect("send done");
+        wait_for_worker(&done_rx, Duration::from_millis(10), || timeouts += 1);
+        assert_eq!(timeouts, 0);
+
+        let (panic_tx, panic_rx) = mpsc::channel::<()>();
+        let mut disconnect_timeouts = 0usize;
+        drop(panic_tx);
+        wait_for_worker(&panic_rx, Duration::from_millis(10), || disconnect_timeouts += 1);
+        assert_eq!(disconnect_timeouts, 0);
+    }
+
+    #[test]
+    fn wait_for_worker_ticks_on_timeout_until_disconnect() {
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let mut tx = Some(done_tx);
+        let mut timeouts = 0usize;
+        wait_for_worker(&done_rx, Duration::from_millis(5), || {
+            timeouts += 1;
+            if timeouts == 2 {
+                drop(tx.take());
+            }
+        });
+        assert_eq!(timeouts, 2);
+    }
 }

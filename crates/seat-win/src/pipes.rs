@@ -4,8 +4,7 @@ use std::time::{Duration, Instant};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{
     ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_PIPE_BUSY,
-    ERROR_PIPE_CONNECTED, FALSE, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_FAILED, WAIT_OBJECT_0,
-    WAIT_TIMEOUT,
+    ERROR_PIPE_CONNECTED, FALSE, HANDLE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -13,7 +12,8 @@ use windows::Win32::Security::Authorization::{
 use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_FLAGS_AND_ATTRIBUTES, FILE_FLAG_FIRST_PIPE_INSTANCE,
-    FILE_FLAG_OVERLAPPED, FILE_SHARE_MODE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, SECURITY_ANONYMOUS,
+    FILE_FLAG_OVERLAPPED, FILE_GENERIC_READ, FILE_SHARE_MODE, FILE_WRITE_ATTRIBUTES,
+    FILE_WRITE_DATA, FILE_WRITE_EA, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, SECURITY_ANONYMOUS,
     SECURITY_SQOS_PRESENT,
 };
 use windows::Win32::System::Pipes::{
@@ -28,6 +28,10 @@ use crate::{to_wide, IntoWinResult, WinError};
 
 const PIPE_BUFFER_SIZE: u32 = 4096;
 const MAX_PIPE_INSTANCES: u32 = 32;
+// Matches the owner ACE in `pipe_security_sddl` (0x0012019b) without
+// `FILE_CREATE_PIPE_INSTANCE` (0x4), which `GENERIC_WRITE` implicitly requests.
+const PIPE_CLIENT_ACCESS: u32 =
+    FILE_GENERIC_READ.0 | FILE_WRITE_DATA.0 | FILE_WRITE_ATTRIBUTES.0 | FILE_WRITE_EA.0;
 
 /// Returns the SDDL string used for `\\.\pipe\seat` and `\\.\pipe\seat-link-*`.
 pub fn pipe_security_sddl(owner_sid: &str) -> String {
@@ -190,7 +194,7 @@ pub fn connect_named_pipe_client(name: &str, timeout_ms: u32) -> Result<OwnedHan
         let res = unsafe {
             CreateFileW(
                 PCWSTR(pipe_w.as_ptr()),
-                GENERIC_READ.0 | GENERIC_WRITE.0,
+                PIPE_CLIENT_ACCESS,
                 FILE_SHARE_MODE(0),
                 None,
                 OPEN_EXISTING,
@@ -369,6 +373,15 @@ mod tests {
             pipe_security_sddl("S-1-5-21-1-2-3-1000"),
             "D:(D;;GA;;;NU)(A;;GA;;;SY)(A;;0x0012019b;;;S-1-5-21-1-2-3-1000)"
         );
+    }
+
+    #[test]
+    fn client_access_matches_owner_ace_without_create_instance() {
+        const _: () = assert!(PIPE_CLIENT_ACCESS == 0x0012_019b);
+        const _: () = assert!(PIPE_CLIENT_ACCESS & 0x4 == 0);
+        let sddl = pipe_security_sddl("S-1-5-21-1-2-3-1000");
+        let expected = format!("(A;;0x{PIPE_CLIENT_ACCESS:08x};;;S-1-5-21-1-2-3-1000)");
+        assert!(sddl.contains(&expected), "sddl={sddl}");
     }
 
     #[test]
