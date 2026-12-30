@@ -254,7 +254,10 @@ pub fn write_secret_file(path: &Path, data: &[u8]) -> Result<(), WinError> {
     .map_err(|e| WinError::api(format!("CreateFileW({})", path.display()), e))?;
     // SAFETY: `raw` is an owned file handle returned by `CreateFileW`.
     let owned = unsafe { OwnedHandle::from_raw(raw) }.ok_or_else(|| {
-        WinError::msg(format!("CreateFileW({}) returned invalid handle", path.display()))
+        WinError::msg(format!(
+            "CreateFileW({}) returned invalid handle",
+            path.display()
+        ))
     })?;
 
     // SAFETY: `owned` is a valid exclusive file handle; transfer ownership to `std::fs::File`.

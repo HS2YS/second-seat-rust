@@ -615,7 +615,13 @@ mod win_ui {
         let dev_w = ctrl_w - find_w - gap;
 
         // Monitor
-        move_ctrl(layout.monitor_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
+        move_ctrl(
+            layout.monitor_lbl,
+            pad_x,
+            y + scale_px(3, dpi),
+            lbl_w,
+            row_h,
+        );
         move_ctrl(layout.monitor_hwnd, ctrl_x, y, ctrl_w, drop_h);
         y += row_h + row_gap;
 
@@ -627,11 +633,23 @@ mod win_ui {
         // Mouse
         move_ctrl(layout.mouse_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
         move_ctrl(layout.mouse_hwnd, ctrl_x, y, dev_w, row_h);
-        move_ctrl(layout.find_mouse_hwnd, ctrl_x + dev_w + gap, y, find_w, row_h);
+        move_ctrl(
+            layout.find_mouse_hwnd,
+            ctrl_x + dev_w + gap,
+            y,
+            find_w,
+            row_h,
+        );
         y += row_h + row_gap;
 
         // Keyboard
-        move_ctrl(layout.keyboard_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
+        move_ctrl(
+            layout.keyboard_lbl,
+            pad_x,
+            y + scale_px(3, dpi),
+            lbl_w,
+            row_h,
+        );
         move_ctrl(layout.keyboard_hwnd, ctrl_x, y, dev_w, row_h);
         move_ctrl(
             layout.find_keyboard_hwnd,
@@ -648,7 +666,13 @@ mod win_ui {
         y += row_h + row_gap;
 
         // Password
-        move_ctrl(layout.password_lbl, pad_x, y + scale_px(3, dpi), lbl_w, row_h);
+        move_ctrl(
+            layout.password_lbl,
+            pad_x,
+            y + scale_px(3, dpi),
+            lbl_w,
+            row_h,
+        );
         move_ctrl(layout.password_hwnd, ctrl_x, y, ctrl_w, row_h);
         y += row_h + scale_px(6, dpi);
 
@@ -783,9 +807,9 @@ mod win_ui {
         } else {
             let idx = combo_cursel(monitor_hwnd);
             UI.with(|cell| {
-                cell.borrow().as_ref().and_then(|st| {
-                    idx.and_then(|i| st.monitors.get(i).map(|c| c.value.clone()))
-                })
+                cell.borrow()
+                    .as_ref()
+                    .and_then(|st| idx.and_then(|i| st.monitors.get(i).map(|c| c.value.clone())))
             })
         };
         let mut next = spare_monitors();
@@ -813,9 +837,9 @@ mod win_ui {
         } else {
             let idx = combo_cursel(sound_hwnd);
             UI.with(|cell| {
-                cell.borrow().as_ref().and_then(|st| {
-                    idx.and_then(|i| st.sounds_list.get(i).map(|c| c.value.clone()))
-                })
+                cell.borrow()
+                    .as_ref()
+                    .and_then(|st| idx.and_then(|i| st.sounds_list.get(i).map(|c| c.value.clone())))
             })
         };
         let mut next = sounds();
@@ -1166,8 +1190,7 @@ mod win_ui {
                     "size".to_string(),
                     Value::String(format!("{}x{}", screen.width, screen.height)),
                 );
-                st.settings
-                    .insert("scale".to_string(), json!(screen.scale));
+                st.settings.insert("scale".to_string(), json!(screen.scale));
             }
             st.settings
                 .insert("monitor".to_string(), Value::String(screen.value));
@@ -1362,9 +1385,8 @@ mod win_ui {
                 };
 
                 let ss = WINDOW_STYLE(SS_LEFT.0 | SS_NOPREFIX.0);
-                let ss_dev = WINDOW_STYLE(
-                    SS_LEFT.0 | SS_CENTERIMAGE.0 | SS_ENDELLIPSIS.0 | SS_NOPREFIX.0,
-                );
+                let ss_dev =
+                    WINDOW_STYLE(SS_LEFT.0 | SS_CENTERIMAGE.0 | SS_ENDELLIPSIS.0 | SS_NOPREFIX.0);
                 let cb_list = WS_TABSTOP
                     | WS_VSCROLL
                     | WINDOW_STYLE((CBS_DROPDOWNLIST | CBS_HASSTRINGS) as u32);
